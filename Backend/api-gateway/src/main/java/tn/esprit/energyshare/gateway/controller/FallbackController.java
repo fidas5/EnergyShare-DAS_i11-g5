@@ -30,6 +30,15 @@ public class FallbackController {
                 "degraded", true
         )));
     }
+    @GetMapping("/fallback/transaction")
+    public Mono<ResponseEntity<Map<String, Object>>> transactionFallback() {
+
+        return Mono.just(ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                "service", "Transaction Service",
+                "message", "Le service Transaction est temporairement indisponible",
+                "degraded", true
+        )));
+    }
 
 
     @GetMapping("/fallback/rag")

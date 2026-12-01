@@ -10,7 +10,7 @@
         <module name="energy-monitoring-service" />
         <module name="eureka-server" />
       </profile>
-      <profile name="Annotation profile for energy-marketplace-service" enabled="true">
+      <profile name="Annotation profile for transaction-service" enabled="true">
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
@@ -18,10 +18,10 @@
           <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.48/lombok-1.18.48.jar" />
         </processorPath>
         <module name="energy-marketplace-service" />
+        <module name="transaction-service" />
       </profile>
     </annotationProcessing>
     <bytecodeTargetLevel>
-      <module name="transaction-service" target="17" />
       <module name="user-household-service" target="17" />
     </bytecodeTargetLevel>
   </component>
@@ -31,6 +31,7 @@
       <module name="energy-marketplace-service" options="-parameters" />
       <module name="energy-monitoring-service" options="-parameters" />
       <module name="eureka-server" options="-parameters" />
+      <module name="transaction-service" options="-parameters" />
     </option>
   </component>
 </project>
