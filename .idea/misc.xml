@@ -9,6 +9,7 @@
         <option value="$PROJECT_DIR$/Backend/api-gateway/pom.xml" />
         <option value="$PROJECT_DIR$/Backend/microservices/energy-monitoring-service/pom.xml" />
         <option value="$PROJECT_DIR$/Backend/microservices/energy-transaction-service/pom.xml" />
+        <option value="$PROJECT_DIR$/Backend/microservices/user-household-service/pom.xml" />
       </list>
     </option>
   </component>
