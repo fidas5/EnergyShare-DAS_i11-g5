@@ -20,6 +20,10 @@
         <module name="energy-marketplace-service" />
       </profile>
     </annotationProcessing>
+    <bytecodeTargetLevel>
+      <module name="transaction-service" target="17" />
+      <module name="user-household-service" target="17" />
+    </bytecodeTargetLevel>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">

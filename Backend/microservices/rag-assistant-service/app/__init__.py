@@ -7,7 +7,8 @@ from app.config import Config
 from app.extensions import db, migrate
 from app.routes.chat_routes import chat_bp
 from app.routes.conversation_routes import conversation_bp
-
+import os
+from flask import jsonify
 import app.models
 
 
@@ -36,7 +37,8 @@ def create_app():
     def health():
         return jsonify({
             "service": "energyshare-rag-assistant",
-            "status": "UP"
+            "status": "UP",
+            "instance": os.getenv("PORT", "5005")
         }), 200
 
     @app.get("/health/db")

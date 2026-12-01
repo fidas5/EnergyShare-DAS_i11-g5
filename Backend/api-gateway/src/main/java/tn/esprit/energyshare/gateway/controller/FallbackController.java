@@ -1,6 +1,7 @@
 package tn.esprit.energyshare.gateway.controller;
 
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,5 +30,19 @@ public class FallbackController {
                 "degraded", true
         )));
     }
+
+
+    @GetMapping("/fallback/rag")
+    public Mono<ResponseEntity<Map<String, Object>>> ragFallback() {
+
+        return Mono.just(ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                "service", "RAG Assistant",
+                "message", "RAG Assistant Service is temporarily unavailable",
+                "degraded", true
+        )));
+    }
+
+
+
 
 }
