@@ -4,6 +4,7 @@ package tn.esprit.energyshare.gateway.controller;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
 
@@ -38,6 +39,14 @@ public class FallbackController {
                 "message", "Le service Transaction est temporairement indisponible",
                 "degraded", true
         )));
+    }
+    @RequestMapping("/fallback/user-household")
+    public Mono<ResponseEntity<Map<String, String>>> userHouseholdFallback() {
+        return Mono.just(ResponseEntity
+                .status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of(
+                        "service", "user-household-service",
+                        "message", "Le service User & Household est temporairement indisponible. Veuillez réessayer plus tard.")));
     }
 
 
