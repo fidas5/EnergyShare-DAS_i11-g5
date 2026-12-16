@@ -40,12 +40,7 @@ public class TransactionController {
 
     private final TransactionService service;
 
-    @PostMapping
-    public ResponseEntity<TransactionResponse> create(AuthenticatedUser user,
-                                                      @Valid @RequestBody CreateTransactionRequest request) {
-        Transaction tx = service.create(request.reservationId(), user);
-        return ResponseEntity.created(URI.create("/api/transactions/" + tx.getId())).body(TransactionResponse.from(tx));
-    }
+
 
     @GetMapping("/{id}")
     public TransactionResponse get(AuthenticatedUser user, @PathVariable Long id) {

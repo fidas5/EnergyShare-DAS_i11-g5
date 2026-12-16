@@ -1,0 +1,25 @@
+
+# Flask REST API
+Flask
+Flask-Cors
+python-dotenv
+
+# MySQL
+Flask-SQLAlchemy
+Flask-Migrate
+PyMySQL
+cryptography
+
+# Eureka
+py-eureka-client
+
+# LangChain
+langchain-core
+langchain-community
+langchain-text-splitters
+langchain-huggingface
+langchain-chroma
+langchain-ollama
+
+# Embeddings
+sentence-transformers

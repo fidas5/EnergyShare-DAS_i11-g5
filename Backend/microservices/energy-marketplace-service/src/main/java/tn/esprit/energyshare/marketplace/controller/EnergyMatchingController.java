@@ -1,12 +1,11 @@
+
 package tn.esprit.energyshare.marketplace.controller;
 
+import tn.esprit.energyshare.marketplace.dto.MatchingResultDTO;
+import tn.esprit.energyshare.marketplace.service.EnergyMatchingService;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import tn.esprit.energyshare.marketplace.entity.EnergyOffer;
-import tn.esprit.energyshare.marketplace.service.EnergyMatchingService;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/matching")
@@ -20,11 +19,10 @@ public class EnergyMatchingController {
     }
 
     @GetMapping("/requests/{requestId}/offers")
-    public ResponseEntity<List<EnergyOffer>> findMatches(
+    public ResponseEntity<MatchingResultDTO> findMatches(
             @PathVariable String requestId) {
 
         return ResponseEntity.ok(
-                matchingService.findMatchingOffers(requestId)
-        );
+                matchingService.findMatchingOffers(requestId));
     }
 }

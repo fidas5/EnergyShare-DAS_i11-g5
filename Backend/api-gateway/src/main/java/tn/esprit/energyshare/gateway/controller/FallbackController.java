@@ -50,7 +50,7 @@ public class FallbackController {
     }
 
 
-    @GetMapping("/fallback/rag")
+    @RequestMapping("/fallback/rag")
     public Mono<ResponseEntity<Map<String, Object>>> ragFallback() {
 
         return Mono.just(ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
