@@ -54,7 +54,7 @@ public class MonitoringVerificationService {
                     "No monitoring data for this household",
                     ex
             );
-        } catch (RetryableException ex) {
+        } catch (RetryableException | FeignException.ServiceUnavailable ex) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Energy Monitoring Service unavailable",

@@ -2,6 +2,7 @@
 package tn.esprit.energyshare.marketplace.service;
 
 import tn.esprit.energyshare.marketplace.dto.CreateReservationRequest;
+import tn.esprit.energyshare.marketplace.dto.ReservationTransactionDTO;
 import tn.esprit.energyshare.marketplace.entity.EnergyOffer;
 import tn.esprit.energyshare.marketplace.entity.EnergyRequest;
 import tn.esprit.energyshare.marketplace.entity.EnergyReservation;
@@ -11,6 +12,8 @@ import tn.esprit.energyshare.marketplace.enums.ReservationStatus;
 import tn.esprit.energyshare.marketplace.exception.ResourceNotFoundException;
 import tn.esprit.energyshare.marketplace.repository.EnergyReservationRepository;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -18,6 +21,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -25,6 +29,9 @@ import java.util.List;
 public class EnergyReservationService {
 
     private static final double EPS = 0.000001;
+
+    @Value("${marketplace.reservation.ttl-minutes:30}")
+    private long ttlMinutes = 30;
 
     private final EnergyReservationRepository repository;
     private final MongoTemplate mongoTemplate;
@@ -60,18 +67,22 @@ public class EnergyReservationService {
                     "Offer not found: " + dto.offerId());
         }
 
-        if (offer.getSellerHouseholdId()
-                .equals(dto.buyerHouseholdId())) {
+        String buyer = dto.buyerHouseholdId().trim();
+        if (buyer.equals(offer.getSellerHouseholdId())) {
             throw new IllegalArgumentException(
                     "Cannot reserve your own offer");
         }
 
-        if (offer.getStatus() != OfferStatus.ACTIVE
-                || offer.getStartTime() == null
-                || offer.getEndTime() == null
-                || !offer.getEndTime().isAfter(now)) {
-            throw new IllegalStateException(
-                    "Offer is not available");
+        if (!MarketplaceRules.available(offer, now) || dto.reservedKwh() > offer.getRemainingKwh()) {
+            throw new IllegalStateException("Offer is not available in this quantity");
+        }
+
+        if (ttlMinutes <= 0) {
+            throw new IllegalStateException("Reservation duration must be positive");
+        }
+        LocalDateTime expiresAt = now.plusMinutes(ttlMinutes);
+        if (offer.getEndTime().isBefore(expiresAt)) {
+            expiresAt = offer.getEndTime();
         }
 
         String requestId = dto.requestId();
@@ -86,63 +97,43 @@ public class EnergyReservationService {
                         "Request not found: " + requestId);
             }
 
-            if (!request.getBuyerHouseholdId()
-                    .equals(dto.buyerHouseholdId())) {
+            if (!buyer.equals(request.getBuyerHouseholdId())) {
                 throw new IllegalArgumentException(
                         "Request belongs to another household");
             }
 
-            if (request.getStatus() != RequestStatus.OPEN
-                    && request.getStatus()
-                    != RequestStatus.PARTIALLY_FULFILLED) {
-                throw new IllegalStateException(
-                        "Request is not open");
+            if (request.getEndTime() == null || !request.getEndTime().isAfter(now)) {
+                throw new IllegalStateException("Request period has expired");
             }
-
-            // Validate matching criteria.
-            if (offer.getZone() == null
-                    || request.getZone() == null
-                    || !offer.getZone().trim()
-                    .equalsIgnoreCase(request.getZone().trim())
-                    || offer.getPricePerKwh()
-                    .compareTo(request.getMaxPrice()) > 0
-                    || offer.getStartTime()
-                    .isAfter(request.getStartTime())
-                    || offer.getEndTime()
-                    .isBefore(request.getEndTime())) {
-
-                throw new IllegalStateException(
-                        "Offer does not match this request");
+            if (!MarketplaceRules.open(request, now) || !MarketplaceRules.compatible(offer, request)) {
+                throw new IllegalStateException("Offer does not match this open request");
+            }
+            if (request.getEndTime().isBefore(expiresAt)) {
+                expiresAt = request.getEndTime();
             }
 
             Double previous = request.getReservedKwh();
-
-            if (previous == null) {
-                throw new IllegalStateException(
-                        "Request needs data migration");
+            BigDecimal quantity = BigDecimal.valueOf(dto.reservedKwh());
+            int comparison = quantity.compareTo(MarketplaceRules.remaining(request));
+            if (comparison > 0) {
+                throw new IllegalStateException("Reservation exceeds requested quantity");
             }
-
-            double total = previous + dto.reservedKwh();
-
-            if (total > request.getRequestedKwh() + EPS) {
-                throw new IllegalStateException(
-                        "Reservation exceeds requested quantity");
-            }
-
-            RequestStatus newStatus =
-                    total >= request.getRequestedKwh() - EPS
-                            ? RequestStatus.FULFILLED
-                            : RequestStatus.PARTIALLY_FULFILLED;
+            double total = BigDecimal.valueOf(previous).add(quantity).doubleValue();
+            RequestStatus newStatus = comparison == 0
+                    ? RequestStatus.FULFILLED : RequestStatus.PARTIALLY_FULFILLED;
 
             // Conditional update prevents stale totals.
             Query requestQuery = new Query(
                     Criteria.where("_id").is(requestId)
                             .and("reservedKwh").is(previous)
+                            .and("updatedAt").is(request.getUpdatedAt())
+                            .and("endTime").gt(LocalDateTime.now())
                             .and("status").is(request.getStatus())
             );
 
-            Update requestUpdate = new Update()
-                    .inc("reservedKwh", dto.reservedKwh())
+            // Atomic updates bypass Spring Data's auditing callbacks.
+            Update requestUpdate = new Update().currentDate("updatedAt")
+                    .set("reservedKwh", total)
                     .set("status", newStatus);
 
             var result = mongoTemplate.updateFirst(
@@ -161,12 +152,14 @@ public class EnergyReservationService {
         Query offerQuery = new Query(
                 Criteria.where("_id").is(dto.offerId())
                         .and("status").is(OfferStatus.ACTIVE)
-                        .and("remainingKwh").gte(dto.reservedKwh())
-                        .and("endTime").gt(now)
+                        .and("remainingKwh").is(offer.getRemainingKwh())
+                        .and("updatedAt").is(offer.getUpdatedAt())
+                        .and("endTime").gt(LocalDateTime.now())
         );
 
-        Update offerUpdate = new Update()
-                .inc("remainingKwh", -dto.reservedKwh());
+        Update offerUpdate = new Update().currentDate("updatedAt")
+                .set("remainingKwh", BigDecimal.valueOf(offer.getRemainingKwh())
+                        .subtract(BigDecimal.valueOf(dto.reservedKwh())).doubleValue());
 
         var offerResult = mongoTemplate.updateFirst(
                 offerQuery, offerUpdate, EnergyOffer.class);
@@ -180,12 +173,13 @@ public class EnergyReservationService {
                 new EnergyReservation();
 
         reservation.setOfferId(dto.offerId());
+        reservation.setSellerHouseholdId(offer.getSellerHouseholdId());
+        reservation.setPricePerKwh(offer.getPricePerKwh());
         reservation.setRequestId(requestId);
-        reservation.setBuyerHouseholdId(
-                dto.buyerHouseholdId());
+        reservation.setBuyerHouseholdId(buyer);
         reservation.setReservedKwh(dto.reservedKwh());
         reservation.setCreatedAt(now);
-        reservation.setExpiresAt(now.plusMinutes(30));
+        reservation.setExpiresAt(expiresAt);
         reservation.setStatus(ReservationStatus.PENDING);
 
         return repository.save(reservation);
@@ -202,88 +196,164 @@ public class EnergyReservationService {
         return repository.findAll();
     }
 
+    public List<EnergyReservation> getByBuyer(String householdId) {
+        return repository.findByBuyerHouseholdId(householdId);
+    }
+
+    public List<EnergyReservation> getBySeller(String householdId) {
+        return repository.findBySellerHouseholdId(householdId);
+    }
+
+    public List<EnergyReservation> getByOffer(String offerId) {
+        return repository.findByOfferId(offerId);
+    }
+
+    public List<EnergyReservation> getByRequest(String requestId) {
+        return repository.findByRequestId(requestId);
+    }
+
+    public ReservationTransactionDTO getForTransaction(String id) {
+        EnergyReservation r = getById(id);
+        if (r.getStatus() != ReservationStatus.PENDING || r.getExpiresAt() == null
+                || !r.getExpiresAt().isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("Reservation is not available for a transaction");
+        }
+        if (r.getSellerHouseholdId() == null || r.getPricePerKwh() == null) {
+            throw new IllegalStateException("Missing reservation snapshot");
+        }
+        return new ReservationTransactionDTO(r.getId(), r.getBuyerHouseholdId(),
+                r.getSellerHouseholdId(), BigDecimal.valueOf(r.getReservedKwh()),
+                r.getPricePerKwh(), r.getStatus(), r.getExpiresAt());
+    }
+
+    @Transactional
+    public EnergyReservation confirmReservation(String id) {
+        return resolve(id, ReservationStatus.CONFIRMED);
+    }
+
     @Transactional
     public void cancelReservation(String id) {
+        resolve(id, ReservationStatus.CANCELLED);
+    }
 
-        EnergyReservation reservation = getById(id);
+    @Transactional
+    public EnergyReservation expireReservation(String id) {
+        return resolve(id, ReservationStatus.EXPIRED);
+    }
 
-        // Change status exactly once.
-        Query reservationQuery = new Query(
-                Criteria.where("_id").is(id)
-                        .and("status").is(ReservationStatus.PENDING)
-        );
+    private EnergyReservation resolve(String id, ReservationStatus target) {
+        EnergyReservation r = getById(id);
+        // A repeated delivery of the same event must never move energy twice.
+        if (r.getStatus() == target) {
+            return r;
+        }
+        if (r.getStatus() != ReservationStatus.PENDING || r.getExpiresAt() == null) {
+            throw new IllegalStateException("Reservation cannot change to " + target);
+        }
 
-        var changed = mongoTemplate.updateFirst(
-                reservationQuery,
-                new Update().set(
-                        "status", ReservationStatus.CANCELLED),
+        LocalDateTime now = LocalDateTime.now();
+        boolean expire = target == ReservationStatus.EXPIRED;
+        if (expire && r.getExpiresAt().isAfter(now)) {
+            throw new IllegalStateException("Reservation has not expired yet");
+        }
+        if (!expire && !r.getExpiresAt().isAfter(now)) {
+            throw new IllegalStateException("Reservation deadline passed. Expire the reservation.");
+        }
+
+        Criteria criteria = Criteria.where("_id").is(id)
+                .and("status").is(ReservationStatus.PENDING);
+        criteria.and("expiresAt").is(r.getExpiresAt());
+        var changed = mongoTemplate.updateFirst(Query.query(criteria),
+                new Update().set("status", target).set("resolvedAt", now),
                 EnergyReservation.class);
-
         if (changed.getModifiedCount() != 1) {
-            throw new IllegalStateException(
-                    "Only pending reservations can be cancelled");
+            throw new IllegalStateException("Reservation changed concurrently");
         }
 
-        // Return energy to the offer.
-        var offerResult = mongoTemplate.updateFirst(
-                Query.query(Criteria.where("_id")
-                        .is(reservation.getOfferId())),
-                new Update().inc(
-                        "remainingKwh", reservation.getReservedKwh()),
+        if (target == ReservationStatus.CONFIRMED) {
+            recordConfirmation(r, now);
+        } else {
+            restoreEnergy(r, now);
+        }
+        r.setStatus(target);
+        r.setResolvedAt(now);
+        return r;
+    }
+
+    private void recordConfirmation(EnergyReservation r, LocalDateTime now) {
+        // Write the same offer for every confirmation, even for two distinct reservations.
+        // The volume was already deducted from remainingKwh at creation.
+        EnergyOffer offer = mongoTemplate.findAndModify(
+                Query.query(Criteria.where("_id").is(r.getOfferId())
+                        .and("status").is(OfferStatus.ACTIVE).and("endTime").gt(now)),
+                new Update().inc("confirmedKwh", r.getReservedKwh()).currentDate("updatedAt"),
+                FindAndModifyOptions.options().returnNew(true), EnergyOffer.class);
+        if (offer == null || offer.getConfirmedKwh() > offer.getQuantityKwh() + EPS) {
+            throw new IllegalStateException("Offer cannot accept this confirmation");
+        }
+        if (offer.getRemainingKwh() == 0.0
+                && offer.getConfirmedKwh() >= offer.getQuantityKwh() - EPS
+                && !repository.existsByOfferIdAndStatusIn(r.getOfferId(), List.of(ReservationStatus.PENDING))) {
+            var closed = mongoTemplate.updateFirst(
+                    Query.query(Criteria.where("_id").is(r.getOfferId()).and("status").is(OfferStatus.ACTIVE)),
+                    new Update().set("status", OfferStatus.COMPLETED).currentDate("updatedAt"),
+                    EnergyOffer.class);
+            if (closed.getModifiedCount() != 1) {
+                throw new IllegalStateException("Offer changed concurrently");
+            }
+        }
+    }
+
+    private void restoreEnergy(EnergyReservation r, LocalDateTime now) {
+        EnergyOffer offer = mongoTemplate.findById(r.getOfferId(), EnergyOffer.class);
+        if (offer == null || offer.getRemainingKwh() == null || offer.getQuantityKwh() == null) {
+            throw new IllegalStateException("Associated offer is invalid");
+        }
+        double available = BigDecimal.valueOf(offer.getRemainingKwh())
+                .add(BigDecimal.valueOf(r.getReservedKwh())).doubleValue();
+        if (available + offer.getConfirmedKwh() > offer.getQuantityKwh() + EPS) {
+            throw new IllegalStateException("Inconsistent offer balance");
+        }
+        var restored = mongoTemplate.updateFirst(
+                Query.query(Criteria.where("_id").is(r.getOfferId())
+                        .and("remainingKwh").is(offer.getRemainingKwh())),
+                new Update().currentDate("updatedAt").set("remainingKwh", available),
                 EnergyOffer.class);
-
-        if (offerResult.getModifiedCount() != 1) {
-            throw new IllegalStateException(
-                    "Associated offer cannot be updated");
+        if (restored.getModifiedCount() != 1) {
+            throw new IllegalStateException("Associated offer cannot be updated");
+        }
+        if (r.getRequestId() == null) {
+            return;
         }
 
-        // Update request only if reservation is linked.
-        if (reservation.getRequestId() != null) {
+        EnergyRequest request = mongoTemplate.findById(r.getRequestId(), EnergyRequest.class);
+        if (request == null || request.getReservedKwh() == null || request.getEndTime() == null) {
+            throw new IllegalStateException("Associated request is invalid");
+        }
+        double reserved = BigDecimal.valueOf(request.getReservedKwh())
+                .subtract(BigDecimal.valueOf(r.getReservedKwh())).doubleValue();
+        if (reserved < -EPS) {
+            throw new IllegalStateException("Inconsistent reserved quantity");
+        }
 
-            EnergyRequest request = mongoTemplate.findById(
-                    reservation.getRequestId(),
-                    EnergyRequest.class);
-
-            if (request == null
-                    || request.getReservedKwh() == null) {
-                throw new IllegalStateException(
-                        "Associated request is invalid");
-            }
-
-            double remaining = request.getReservedKwh()
-                    - reservation.getReservedKwh();
-
-            if (remaining < -EPS) {
-                throw new IllegalStateException(
-                        "Inconsistent reserved quantity");
-            }
-
-            remaining = Math.max(0.0, remaining);
-
-            RequestStatus newStatus =
-                    remaining < EPS
-                            ? RequestStatus.OPEN
-                            : RequestStatus.PARTIALLY_FULFILLED;
-
-            if (request.getStatus() == RequestStatus.CANCELLED) {
-                newStatus = RequestStatus.CANCELLED;
-            }
-
-            var requestResult = mongoTemplate.updateFirst(
-                    Query.query(Criteria.where("_id")
-                            .is(request.getId())
-                            .and("reservedKwh")
-                            .is(request.getReservedKwh())),
-                    new Update()
-                            .inc("reservedKwh",
-                                    -reservation.getReservedKwh())
-                            .set("status", newStatus),
-                    EnergyRequest.class);
-
-            if (requestResult.getModifiedCount() != 1) {
-                throw new IllegalStateException(
-                        "Request changed concurrently");
-            }
+        RequestStatus status;
+        if (request.getStatus() == RequestStatus.CANCELLED) {
+            status = RequestStatus.CANCELLED;
+        } else if (request.getStatus() == RequestStatus.EXPIRED || !request.getEndTime().isAfter(now)) {
+            status = RequestStatus.EXPIRED;
+        } else {
+            status = reserved <= 0 ? RequestStatus.OPEN : RequestStatus.PARTIALLY_FULFILLED;
+        }
+        var result = mongoTemplate.updateFirst(
+                Query.query(Criteria.where("_id").is(request.getId())
+                        .and("reservedKwh").is(request.getReservedKwh())
+                        .and("status").is(request.getStatus())),
+                new Update().currentDate("updatedAt")
+                        .set("reservedKwh", Math.max(0.0, reserved))
+                        .set("status", status),
+                EnergyRequest.class);
+        if (result.getModifiedCount() != 1) {
+            throw new IllegalStateException("Request changed concurrently");
         }
     }
 }

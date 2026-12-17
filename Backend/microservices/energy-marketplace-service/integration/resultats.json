@@ -1,0 +1,654 @@
+{
+  "service": "EnergyShare Marketplace",
+  "newman": "6.2.3",
+  "runs": [
+    {
+      "name": "final",
+      "finishedUTC": "2026-12-16T20:58:32.492Z",
+      "requests": 85,
+      "assertions": 154,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "Initialiser la session et vérifier Eureka",
+          "method": "GET",
+          "url": "{{eurekaUrl}}/eureka/apps/ENERGY-MARKETPLACE-SERVICE",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Monitoring enregistré",
+          "method": "GET",
+          "url": "{{eurekaUrl}}/eureka/apps/ENERGY-MONITORING-SERVICE",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Surplus du foyer vendeur",
+          "method": "GET",
+          "url": "{{monitoringUrl}}/api/internal/energy/surplus?householdId={{seller}}&startTime={{start}}&endTime={{end}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Gateway enregistrée",
+          "method": "GET",
+          "url": "{{eurekaUrl}}/eureka/apps/API-GATEWAY",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Documentation OpenAPI via la Gateway",
+          "method": "GET",
+          "url": "{{baseUrl}}/marketplace/v3/api-docs",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Répartition de charge · 1",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/instance",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Répartition de charge · 2",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/instance",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Répartition de charge · 3",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/instance",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Répartition de charge · 4",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/instance",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Répartition de charge · 5",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/instance",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Répartition de charge · 6",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/instance",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Publier A · 3 kWh",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "A · ramener le stock à 2 kWh",
+          "method": "PUT",
+          "url": "{{baseUrl}}/api/offers/{{a}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Publier B · 3 kWh",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Historique des offres",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Offres vendeur A",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/household/{{seller}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Filtres prix, quantité, zone et période",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/available?zone={{zone}}&minQuantityKwh=2&maxPrice=0.25&startTime={{start}}&endTime={{end}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Surplus dépassé · 2 + 4 > 5",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 409,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Prix nul",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 400,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Offre absente",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/absente-{{run}}",
+          "status": 404,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Offre à annuler",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Annuler sans suppression physique",
+          "method": "DELETE",
+          "url": "{{baseUrl}}/api/offers/{{cancelOffer}}",
+          "status": 204,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Historique après annulation",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/{{cancelOffer}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Nouvelle demande",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/requests",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Couverture partielle · 5 sur 6",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/matching/requests/{{d}}/offers",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Demander 4 kWh",
+          "method": "PUT",
+          "url": "{{baseUrl}}/api/requests/{{d}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Historique des demandes",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/requests",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Demandes par foyer",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/requests/household/{{buyer}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Besoins disponibles",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/requests/available?zone={{zone}}&minRemainingKwh=4",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Couverture complète · prix croissant",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/matching/requests/{{d}}/offers",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Demande à annuler",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/requests",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Annuler la demande",
+          "method": "DELETE",
+          "url": "{{baseUrl}}/api/requests/{{cancelRequest}}",
+          "status": 204,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Historique après annulation",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/requests/{{cancelRequest}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Matching interdit après annulation",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/matching/requests/{{cancelRequest}}/offers",
+          "status": 409,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Période invalide",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/requests",
+          "status": 400,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Interdire sa propre offre",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/reservations",
+          "status": 400,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Refuser un stock insuffisant",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/reservations",
+          "status": 409,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Réserver A sur la demande",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/reservations",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Lecture directe A",
+          "method": "GET",
+          "url": "{{marketA}}/api/reservations/{{r}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Lecture directe B",
+          "method": "GET",
+          "url": "{{marketB}}/api/reservations/{{r}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Contrat Transaction",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/reservations/{{r}}/transaction",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Réservations globales",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/reservations",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Achats du foyer",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/reservations/household/{{buyer}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Ventes du foyer",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/reservations/seller/{{seller}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Historique par offre",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/reservations/offer/{{a}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Historique par demande",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/reservations/request/{{d}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Demande partiellement satisfaite",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/requests/{{d}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Matching du reste uniquement",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/matching/requests/{{d}}/offers",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Annulation offre bloquée",
+          "method": "DELETE",
+          "url": "{{baseUrl}}/api/offers/{{a}}",
+          "status": 409,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Annulation demande bloquée",
+          "method": "DELETE",
+          "url": "{{baseUrl}}/api/requests/{{d}}",
+          "status": 409,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Expiration prématurée",
+          "method": "PATCH",
+          "url": "{{baseUrl}}/api/reservations/{{r}}/expire",
+          "status": 409,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Annulation idempotente · 1",
+          "method": "DELETE",
+          "url": "{{baseUrl}}/api/reservations/{{r}}",
+          "status": 204,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Annulation idempotente · 2",
+          "method": "DELETE",
+          "url": "{{baseUrl}}/api/reservations/{{r}}",
+          "status": 204,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Stock A restitué une seule fois",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/{{a}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Demande rouverte",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/requests/{{d}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Réserver B directement",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/reservations",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Confirmer B · 1",
+          "method": "PATCH",
+          "url": "{{baseUrl}}/api/reservations/{{r2}}/confirm",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Confirmer B · 2",
+          "method": "PATCH",
+          "url": "{{baseUrl}}/api/reservations/{{r2}}/confirm",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Clôture de B",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/{{b}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Annulation après confirmation interdite",
+          "method": "DELETE",
+          "url": "{{baseUrl}}/api/reservations/{{r2}}",
+          "status": 409,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Deuxième transaction interdite",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/reservations/{{r2}}/transaction",
+          "status": 409,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Créer une offre courte",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Créer une demande courte",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/requests",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Créer une réservation à laisser expirer",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/reservations",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Attendre le planificateur sans PATCH",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/reservations/{{expireRes}}",
+          "status": 200,
+          "executions": 16,
+          "assertions": 32
+        },
+        {
+          "name": "Offre échue",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/{{expireOffer}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Demande échue",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/requests/{{expireRequest}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Rejouer l’expiration sans doublon",
+          "method": "PATCH",
+          "url": "{{baseUrl}}/api/reservations/{{expireRes}}/expire",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Stock après expiration",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/{{a}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Besoin après expiration",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/requests/{{d}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        }
+      ]
+    },
+    {
+      "name": "offline",
+      "finishedUTC": "2026-12-16T20:57:00.776Z",
+      "requests": 2,
+      "assertions": 3,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "Création impossible sans Monitoring",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 503,
+          "executions": 1,
+          "assertions": 1
+        },
+        {
+          "name": "Aucune offre enregistrée",
+          "method": "GET",
+          "url": "{{baseUrl}}/api/offers/household/{{seller}}",
+          "status": 200,
+          "executions": 1,
+          "assertions": 2
+        }
+      ]
+    },
+    {
+      "name": "recovery",
+      "finishedUTC": "2026-12-16T20:57:39.559Z",
+      "requests": 2,
+      "assertions": 3,
+      "failed": 0,
+      "checks": [
+        {
+          "name": "Publication après reprise",
+          "method": "POST",
+          "url": "{{baseUrl}}/api/offers",
+          "status": 201,
+          "executions": 1,
+          "assertions": 2
+        },
+        {
+          "name": "Annuler la publication de reprise",
+          "method": "DELETE",
+          "url": "{{baseUrl}}/api/offers/{{a}}",
+          "status": 204,
+          "executions": 1,
+          "assertions": 1
+        }
+      ]
+    }
+  ],
+  "maven": {
+    "EnergyOfferCrudTest": 8,
+    "EnergyRequestCrudTest": 12,
+    "EnergyReservationLifecycleTest": 14,
+    "MarketplaceExpirationIT": 3,
+    "MarketplaceModelTest": 2,
+    "MarketplaceRulesIT": 7
+  },
+  "httpMethodsFallback": {
+    "GET": 503,
+    "POST": 503,
+    "PUT": 503,
+    "PATCH": 503,
+    "DELETE": 503
+  },
+  "ports": [
+    "8084",
+    "8083",
+    "8084",
+    "8083",
+    "8084",
+    "8083"
+  ],
+  "expiration": {
+    "expiresAt": "2026-12-16T20:58:26.558",
+    "resolvedAt": "2026-12-16T20:58:27.97",
+    "stock": 2,
+    "requestReserved": 0
+  }
+}

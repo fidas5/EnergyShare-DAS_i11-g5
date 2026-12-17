@@ -3,7 +3,10 @@ package tn.esprit.energyshare.marketplace.entity;
 import tn.esprit.energyshare.marketplace.enums.ReservationStatus;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
+import org.springframework.data.mongodb.core.mapping.FieldType;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Document(collection = "energy_reservations")
@@ -15,9 +18,13 @@ public class EnergyReservation {
     private String offerId;
     private String requestId;
     private String buyerHouseholdId;
+    private String sellerHouseholdId;
+    @Field(targetType = FieldType.DECIMAL128)
+    private BigDecimal pricePerKwh;
     private Double reservedKwh;
     private LocalDateTime createdAt;
     private LocalDateTime expiresAt;
+    private LocalDateTime resolvedAt;
     private ReservationStatus status;
 
     public EnergyReservation() {}
@@ -42,6 +49,16 @@ public class EnergyReservation {
         this.buyerHouseholdId = buyerHouseholdId;
     }
 
+    public String getSellerHouseholdId() { return sellerHouseholdId; }
+    public void setSellerHouseholdId(String sellerHouseholdId) {
+        this.sellerHouseholdId = sellerHouseholdId;
+    }
+
+    public BigDecimal getPricePerKwh() { return pricePerKwh; }
+    public void setPricePerKwh(BigDecimal pricePerKwh) {
+        this.pricePerKwh = pricePerKwh;
+    }
+
     public Double getReservedKwh() { return reservedKwh; }
     public void setReservedKwh(Double reservedKwh) {
         this.reservedKwh = reservedKwh;
@@ -56,6 +73,9 @@ public class EnergyReservation {
     public void setExpiresAt(LocalDateTime expiresAt) {
         this.expiresAt = expiresAt;
     }
+
+    public LocalDateTime getResolvedAt() { return resolvedAt; }
+    public void setResolvedAt(LocalDateTime resolvedAt) { this.resolvedAt = resolvedAt; }
 
     public ReservationStatus getStatus() { return status; }
     public void setStatus(ReservationStatus status) {

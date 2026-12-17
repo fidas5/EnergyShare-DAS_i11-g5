@@ -1,0 +1,94 @@
+name: energyshare-marketplace-it
+x-java: &java
+  image: ${MARKETPLACE_IT_JRE:-eclipse-temurin:25-jre}
+  entrypoint: ["java", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar", "/it.jar"]
+x-client: &client
+  EUREKA_SERVER_URL: http://eureka:8761/eureka/
+  EUREKA_CLIENT_REGISTRYFETCHINTERVALSECONDS: "5"
+  EUREKA_INSTANCE_LEASERENEWALINTERVALINSECONDS: "5"
+  EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+  SPRING_CLOUD_LOADBALANCER_CACHE_TTL: 5s
+x-market: &market
+  <<: *java
+  volumes: ["../target/energy-marketplace-service-0.0.1-SNAPSHOT.jar:/it.jar:ro"]
+  depends_on:
+    mongo-init: {condition: service_completed_successfully}
+    eureka: {condition: service_started}
+x-market-env: &market-env
+  <<: *client
+  MONGODB_URI: mongodb://mongo:27017/energyshare_marketplace?replicaSet=rs0
+  SPRING_PROFILES_ACTIVE: demo
+  MARKETPLACE_RESERVATION_TTLMINUTES: "1"
+  MARKETPLACE_EXPIRATION_DELAYMS: "2000"
+
+services:
+  mongo:
+    image: mongo:7.0
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    tmpfs: [/data/db, /data/configdb]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  mongo-init:
+    image: mongo:7.0
+    depends_on:
+      mongo: {condition: service_healthy}
+    entrypoint: ["mongosh", "--host", "mongo", "--quiet", "--eval"]
+    command:
+      - |
+        if (!db.hello().setName) rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]});
+        for(let i=0;i<60 && !db.hello().isWritablePrimary;i++) sleep(500);
+        if(!db.hello().isWritablePrimary) quit(1);
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: monitoring_it
+      POSTGRES_USER: monitoring_it
+      POSTGRES_PASSWORD: local_ephemeral_only
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "monitoring_it"]
+      interval: 3s
+      retries: 30
+  eureka:
+    <<: *java
+    volumes: ["../../../eureka-server/eureka-server/target/eureka-server-0.0.1-SNAPSHOT.jar:/it.jar:ro"]
+    ports: ["127.0.0.1:18761:8761"]
+    environment:
+      EUREKA_SERVER_RESPONSECACHEUPDATEINTERVALMS: "3000"
+      EUREKA_CLIENT_REGISTERWITHEUREKA: "false"
+      EUREKA_CLIENT_FETCHREGISTRY: "false"
+  gateway:
+    <<: *java
+    volumes: ["../../../api-gateway/target/api-gateway-0.0.1-SNAPSHOT.jar:/it.jar:ro"]
+    environment: *client
+    ports: ["127.0.0.1:18090:8090"]
+    depends_on: [eureka]
+  monitoring:
+    <<: *java
+    volumes: ["../../energy-monitoring-service/target/energy-monitoring-service-0.0.1-SNAPSHOT.jar:/it.jar:ro"]
+    ports: ["127.0.0.1:18082:8082"]
+    environment:
+      <<: *client
+      DB_URL: jdbc:postgresql://postgres:5432/monitoring_it
+      DB_USERNAME: monitoring_it
+      DB_PASSWORD: local_ephemeral_only
+    depends_on:
+      postgres: {condition: service_healthy}
+      eureka: {condition: service_started}
+  market-a:
+    <<: *market
+    ports: ["127.0.0.1:18083:8083"]
+    environment:
+      <<: *market-env
+      SERVER_PORT: "8083"
+      EUREKA_INSTANCE_INSTANCEID: marketplace-it-a
+  market-b:
+    <<: *market
+    ports: ["127.0.0.1:18084:8084"]
+    environment:
+      <<: *market-env
+      SERVER_PORT: "8084"
+      EUREKA_INSTANCE_INSTANCEID: marketplace-it-b

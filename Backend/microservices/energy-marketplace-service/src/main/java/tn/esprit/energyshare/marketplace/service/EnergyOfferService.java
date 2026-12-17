@@ -1,13 +1,21 @@
 package tn.esprit.energyshare.marketplace.service;
 
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import tn.esprit.energyshare.marketplace.dto.CreateOfferRequest;
 import tn.esprit.energyshare.marketplace.dto.UpdateOfferRequest;
 import tn.esprit.energyshare.marketplace.entity.EnergyOffer;
 import tn.esprit.energyshare.marketplace.enums.OfferStatus;
+import tn.esprit.energyshare.marketplace.enums.ReservationStatus;
 import tn.esprit.energyshare.marketplace.exception.ResourceNotFoundException;
 import tn.esprit.energyshare.marketplace.repository.EnergyOfferRepository;
+import tn.esprit.energyshare.marketplace.repository.EnergyReservationRepository;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -21,15 +29,21 @@ public class EnergyOfferService {
     // ==========================================
 
     private final EnergyOfferRepository repository;
+    private final EnergyReservationRepository reservations;
+    private final MongoTemplate mongoTemplate;
 
     private final MonitoringVerificationService monitoringVerificationService;
 
     // Constructor injection
     public EnergyOfferService(
             EnergyOfferRepository repository,
+            EnergyReservationRepository reservations,
+            MongoTemplate mongoTemplate,
             MonitoringVerificationService monitoringVerificationService
     ) {
         this.repository = repository;
+        this.reservations = reservations;
+        this.mongoTemplate = mongoTemplate;
         this.monitoringVerificationService = monitoringVerificationService;
     }
 
@@ -37,6 +51,7 @@ public class EnergyOfferService {
     // CREATE OFFER
     // ==========================================
 
+    @Transactional
     public EnergyOffer createOffer(CreateOfferRequest request) {
 
         // 1. Validate offer information
@@ -59,8 +74,8 @@ public class EnergyOfferService {
 
         // 3. Verify energy surplus through OpenFeign
         // Marketplace -> Eureka -> Monitoring
-        monitoringVerificationService.verifySurplus(
-                request.sellerHouseholdId(),
+        String sellerId = request.sellerHouseholdId().trim();
+        verifyCapacity(sellerId, null,
                 request.quantityKwh(),
                 request.startTime(),
                 request.endTime()
@@ -69,9 +84,7 @@ public class EnergyOfferService {
         // 4. Create EnergyOffer
         EnergyOffer offer = new EnergyOffer();
 
-        offer.setSellerHouseholdId(
-                request.sellerHouseholdId()
-        );
+        offer.setSellerHouseholdId(sellerId);
 
         offer.setQuantityKwh(
                 request.quantityKwh()
@@ -85,9 +98,7 @@ public class EnergyOfferService {
                 request.pricePerKwh()
         );
 
-        offer.setZone(
-                request.zone()
-        );
+        offer.setZone(request.zone().trim());
 
         offer.setStartTime(
                 request.startTime()
@@ -126,81 +137,120 @@ public class EnergyOfferService {
                 );
     }
 
-    // ==========================================
-    // UPDATE OFFER
-    // ==========================================
+    public List<EnergyOffer> getByHousehold(String householdId) {
+        if (householdId == null || householdId.isBlank()) {
+            throw new IllegalArgumentException("Seller household ID is required");
+        }
+        return repository.findBySellerHouseholdId(householdId);
+    }
 
-    public EnergyOffer updateOffer(
-            String id,
-            UpdateOfferRequest request
-    ) {
+    public List<EnergyOffer> getAvailableOffers(String zone, BigDecimal maxPrice,
+            Double minQuantityKwh, LocalDateTime startTime, LocalDateTime endTime) {
+        LocalDateTime now = LocalDateTime.now();
+        if (zone != null && zone.isBlank()) {
+            throw new IllegalArgumentException("Zone cannot be blank");
+        }
+        if (maxPrice != null && maxPrice.signum() <= 0) {
+            throw new IllegalArgumentException("Maximum price must be positive");
+        }
+        if (minQuantityKwh != null && (!Double.isFinite(minQuantityKwh) || minQuantityKwh <= 0)) {
+            throw new IllegalArgumentException("Minimum quantity must be positive");
+        }
+        if ((startTime == null) != (endTime == null)
+                || (startTime != null && (!startTime.isBefore(endTime) || !endTime.isAfter(now)))) {
+            throw new IllegalArgumentException("Supply a valid startTime and endTime together");
+        }
 
-        // 1. Find existing offer
+        // Same coverage rule as matching: the offer must cover the entire requested period.
+        return repository.findByStatusAndEndTimeAfterAndRemainingKwhGreaterThan(
+                        OfferStatus.ACTIVE, now, 0.0).stream()
+                .filter(o -> MarketplaceRules.available(o, now))
+                .filter(o -> zone == null || zone.trim().equalsIgnoreCase(o.getZone().trim()))
+                .filter(o -> maxPrice == null || o.getPricePerKwh().compareTo(maxPrice) <= 0)
+                .filter(o -> minQuantityKwh == null || o.getRemainingKwh() >= minQuantityKwh)
+                .filter(o -> startTime == null || (!o.getStartTime().isAfter(startTime)
+                        && !o.getEndTime().isBefore(endTime)))
+                .toList();
+    }
+
+    @Transactional
+    public EnergyOffer updateOffer(String id, UpdateOfferRequest request) {
+        EnergyOffer offer = getEditableOffer(id);
+        validateOffer(request.quantityKwh(), request.pricePerKwh(), request.zone(),
+                request.startTime(), request.endTime());
+        verifyCapacity(offer.getSellerHouseholdId(), offer.getId(),
+                request.quantityKwh(), request.startTime(), request.endTime());
+
+        return applyChange(offer, new Update()
+                .set("quantityKwh", request.quantityKwh())
+                .set("remainingKwh", request.quantityKwh())
+                .set("pricePerKwh", request.pricePerKwh())
+                .set("zone", request.zone().trim())
+                .set("startTime", request.startTime())
+                .set("endTime", request.endTime()));
+    }
+
+    private void verifyCapacity(String seller, String replacedId, double quantity,
+            LocalDateTime start, LocalDateTime end) {
+        // Two new offers have different ids. Force concurrent transactions for one
+        // household to write a common document before checking their combined volume.
+        mongoTemplate.upsert(Query.query(Criteria.where("_id").is("seller:" + seller)),
+                new Update().inc("revision", 1L), "marketplace_seller_revisions");
+
+        LocalDateTime now = LocalDateTime.now();
+        Criteria overlap = Criteria.where("sellerHouseholdId").is(seller)
+                .and("status").in(OfferStatus.ACTIVE, OfferStatus.COMPLETED)
+                .and("startTime").lt(end)
+                .and("endTime").gt(start.isAfter(now) ? start : now);
+        if (replacedId != null) {
+            overlap.and("_id").ne(replacedId);
+        }
+        Query query = Query.query(overlap);
+        query.fields().include("quantityKwh");
+        BigDecimal total = BigDecimal.valueOf(quantity);
+        for (EnergyOffer existing : mongoTemplate.find(query, EnergyOffer.class)) {
+            if (!MarketplaceRules.positive(existing.getQuantityKwh())) {
+                throw new IllegalStateException("Invalid quantity on overlapping offer");
+            }
+            total = total.add(BigDecimal.valueOf(existing.getQuantityKwh()));
+        }
+        monitoringVerificationService.verifySurplus(seller, total.doubleValue(), start, end);
+        if (!end.isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("Offer expired during surplus verification");
+        }
+    }
+
+    public void cancelOffer(String id) {
+        applyChange(getEditableOffer(id), new Update().set("status", OfferStatus.CANCELLED));
+    }
+
+    private EnergyOffer getEditableOffer(String id) {
         EnergyOffer offer = getOfferById(id);
-
-        // 2. Check offer status
-        if (offer.getStatus() != OfferStatus.ACTIVE) {
-
-            throw new IllegalStateException(
-                    "Only active offers can be modified"
-            );
+        if (offer.getStatus() != OfferStatus.ACTIVE || !offer.getEndTime().isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("Only active, unexpired offers can be changed");
         }
-
-        // 3. Validate new information
-        validateOffer(
-                request.quantityKwh(),
-                request.pricePerKwh(),
-                request.zone(),
-                request.startTime(),
-                request.endTime()
-        );
-
-        // 4. Prevent modification if energy is reserved
-        if (Double.compare(
-                offer.getQuantityKwh(),
-                offer.getRemainingKwh()
-        ) != 0) {
-
-            throw new IllegalStateException(
-                    "Offer has reserved energy"
-            );
+        if (offer.getConfirmedKwh() > 0
+                || Math.abs(offer.getQuantityKwh() - offer.getRemainingKwh()) > 1e-6
+                || reservations.existsByOfferIdAndStatusIn(offer.getId(),
+                        List.of(ReservationStatus.PENDING, ReservationStatus.CONFIRMED))) {
+            throw new IllegalStateException("Offer has reserved energy");
         }
+        return offer;
+    }
 
-        // 5. Verify updated quantity with Monitoring
-        monitoringVerificationService.verifySurplus(
-                offer.getSellerHouseholdId(),
-                request.quantityKwh(),
-                request.startTime(),
-                request.endTime()
-        );
-
-        // 6. Update offer fields
-        offer.setQuantityKwh(
-                request.quantityKwh()
-        );
-
-        offer.setRemainingKwh(
-                request.quantityKwh()
-        );
-
-        offer.setPricePerKwh(
-                request.pricePerKwh()
-        );
-
-        offer.setZone(
-                request.zone()
-        );
-
-        offer.setStartTime(
-                request.startTime()
-        );
-
-        offer.setEndTime(
-                request.endTime()
-        );
-
-        // 7. Save updated offer
-        return repository.save(offer);
+    private EnergyOffer applyChange(EnergyOffer offer, Update change) {
+        // A reservation may have changed the offer during the call to Monitoring.
+        Query query = Query.query(Criteria.where("_id").is(offer.getId())
+                .and("status").is(OfferStatus.ACTIVE)
+                .and("endTime").gt(LocalDateTime.now())
+                .and("remainingKwh").is(offer.getRemainingKwh())
+                .and("updatedAt").is(offer.getUpdatedAt()));
+        EnergyOffer result = mongoTemplate.findAndModify(query, change.currentDate("updatedAt"),
+                FindAndModifyOptions.options().returnNew(true), EnergyOffer.class);
+        if (result == null) {
+            throw new IllegalStateException("Offer changed or expired. Refresh and retry.");
+        }
+        return result;
     }
 
     // ==========================================
