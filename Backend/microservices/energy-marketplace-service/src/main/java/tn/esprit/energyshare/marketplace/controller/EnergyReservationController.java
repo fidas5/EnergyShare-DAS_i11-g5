@@ -1,6 +1,7 @@
 package tn.esprit.energyshare.marketplace.controller;
 
 import tn.esprit.energyshare.marketplace.dto.CreateReservationRequest;
+import tn.esprit.energyshare.marketplace.dto.ReservationTransactionDTO;
 import tn.esprit.energyshare.marketplace.entity.EnergyReservation;
 import tn.esprit.energyshare.marketplace.service.EnergyReservationService;
 
@@ -40,6 +41,36 @@ public class EnergyReservationController {
             @PathVariable String id) {
 
         return ResponseEntity.ok(service.getById(id));
+    }
+
+    @GetMapping("/household/{householdId}")
+    public List<EnergyReservation> byBuyer(@PathVariable String householdId) {
+        return service.getByBuyer(householdId);
+    }
+
+    @GetMapping("/seller/{householdId}")
+    public List<EnergyReservation> bySeller(@PathVariable String householdId) {
+        return service.getBySeller(householdId);
+    }
+
+    @GetMapping("/offer/{offerId}")
+    public List<EnergyReservation> byOffer(@PathVariable String offerId) {
+        return service.getByOffer(offerId);
+    }
+
+    @GetMapping("/request/{requestId}")
+    public List<EnergyReservation> byRequest(@PathVariable String requestId) {
+        return service.getByRequest(requestId);
+    }
+
+    @GetMapping("/{id}/transaction")
+    public ReservationTransactionDTO forTransaction(@PathVariable String id) {
+        return service.getForTransaction(id);
+    }
+
+    @PatchMapping("/{id}/expire")
+    public EnergyReservation expire(@PathVariable String id) {
+        return service.expireReservation(id);
     }
 
     @DeleteMapping("/{id}")

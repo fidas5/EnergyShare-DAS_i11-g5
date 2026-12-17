@@ -4,5 +4,6 @@ public enum RequestStatus {
     OPEN,
     PARTIALLY_FULFILLED,
     FULFILLED,
-    CANCELLED
+    CANCELLED,
+    EXPIRED
 }

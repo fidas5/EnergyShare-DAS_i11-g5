@@ -23,10 +23,11 @@ public class FallbackController {
     }
 
 
-    @GetMapping("/fallback/marketplace")
+    // The circuit breaker forwards the original HTTP method, including writes.
+    @RequestMapping("/fallback/marketplace")
     public Mono<ResponseEntity<Map<String, Object>>> marketplaceFallback() {
 
-        return Mono.just(ResponseEntity.ok(Map.of(
+        return Mono.just(ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
                 "message", "Service Energy Marketplace temporairement indisponible",
                 "degraded", true
         )));
