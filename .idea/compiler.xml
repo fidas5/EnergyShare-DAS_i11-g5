@@ -10,7 +10,7 @@
         <module name="energy-monitoring-service" />
         <module name="eureka-server" />
       </profile>
-      <profile name="Annotation profile for energy-marketplace-service" enabled="true">
+      <profile name="Annotation profile for user-household-service" enabled="true">
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />

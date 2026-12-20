@@ -65,13 +65,21 @@ Le service enregistre les **relevés saisis manuellement** par les foyers, calcu
 | `GET` | `/api/energy/households/{householdId}/readings` | Historique des relevés d'un foyer (filtres `from`, `to`) | `200 OK` |
 | `PUT` | `/api/energy/readings/{id}` | Corriger un relevé déjà saisi | `200 OK` |
 | `DELETE` | `/api/energy/readings/{id}` | Supprimer un relevé et invalider les bilans dépendants | `204 No Content` |
-| `GET` | `/api/energy/households/{householdId}/balance` | Calculer/consulter un bilan (`from`, `to`) | `200 OK` |
+| `POST` | `/api/energy/balances` | Créer et stocker un bilan calculé depuis les relevés (`householdId`, `periodStart`, `periodEnd`) | `201 Created` |
+| `GET` | `/api/energy/balances/{id}` | Consulter un bilan stocké | `200 OK` |
+| `PUT` | `/api/energy/balances/{id}` | Recalculer/modifier la période d'un bilan stocké | `200 OK` |
+| `DELETE` | `/api/energy/balances/{id}` | Supprimer un bilan stocké | `204 No Content` |
+| `GET` | `/api/energy/households/{householdId}/balance` | Calculer/consulter un bilan stocké (`from`, `to`) | `200 OK` |
 | `GET` | `/api/energy/households/{householdId}/balances` | Historique des bilans enregistrés | `200 OK` |
+| `POST` | `/api/energy/alerts` | Créer une alerte | `201 Created` |
+| `GET` | `/api/energy/alerts/{id}` | Consulter une alerte | `200 OK` |
+| `PUT` | `/api/energy/alerts/{id}` | Modifier une alerte | `200 OK` |
+| `DELETE` | `/api/energy/alerts/{id}` | Supprimer une alerte | `204 No Content` |
 | `GET` | `/api/energy/households/{householdId}/alerts` | Lister les alertes (`status` facultatif) | `200 OK` |
 | `PATCH` | `/api/energy/alerts/{id}/status` | Mettre à jour l'état d'une alerte | `200 OK` |
 | `GET` | `/api/energy/households/{householdId}/surplus` | Consulter le surplus déclaré pour une période (usage Marketplace) | `200 OK` |
 
-Les routes de modification/suppression et celles destinées aux autres services sont **des propositions**, et non des fonctionnalités déjà livrées.
+Les routes de modification/suppression et celles destinées aux autres services sont **des propositions**.
 
 ## 4. Exemples de requêtes et réponses
 
@@ -144,7 +152,7 @@ Content-Type: application/json
 }
 ```
 
-Le DTO de consultation peut omettre `id` si le calcul est effectué à la demande. Si le résultat est matérialisé dans `energy_balances`, `id` est également renvoyé. **Une seule stratégie doit être retenue** pour éviter des divergences.
+Les bilans créés via `POST` sont stockés dans `energy_balances`; `id` est donc renvoyé. À la création ou à la modification, les totaux sont recalculés depuis les relevés et ne sont pas fournis par le client. Le `GET` de consultation renvoie le bilan stocké s'il existe, sinon le calcule sans le persister. Si un relevé est ajouté, modifié ou supprimé, les bilans existants couvrant sa date sont recalculés. Un bilan est supprimé si sa période ne contient plus aucun relevé.
 
 ### 4.4 Surplus communiqué au Marketplace
 
