@@ -2,8 +2,12 @@ package tn.esprit.energyshare.marketplace.entity;
 
 
 
+import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.mapping.Field;
+import org.springframework.data.mongodb.core.mapping.FieldType;
 import tn.esprit.energyshare.marketplace.enums.OfferStatus;
 
 import java.math.BigDecimal;
@@ -20,7 +24,11 @@ public class EnergyOffer {
     private Double quantityKwh;
 
     private Double remainingKwh;
+    private double confirmedKwh;
 
+    public double getConfirmedKwh() { return confirmedKwh; }
+
+    @Field(targetType = FieldType.DECIMAL128)
     private BigDecimal pricePerKwh;
 
     private String zone;
@@ -30,6 +38,15 @@ public class EnergyOffer {
     private LocalDateTime endTime;
 
     private OfferStatus status;
+
+    @CreatedDate
+    private LocalDateTime createdAt;
+
+    @LastModifiedDate
+    private LocalDateTime updatedAt;
+
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
 
     public EnergyOffer() {
     }

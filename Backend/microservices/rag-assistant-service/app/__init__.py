@@ -1,4 +1,6 @@
 ﻿
+import os
+
 from flask import Flask, jsonify
 from flask_cors import CORS
 from sqlalchemy import text
@@ -15,6 +17,11 @@ def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)
 
+    # Local development configuration
+    app.config["DEBUG"] = (
+            os.getenv("FLASK_DEBUG", "false").lower() == "true"
+    )
+
     # Initialize MySQL and migrations
     db.init_app(app)
     migrate.init_app(app, db)
@@ -29,14 +36,16 @@ def create_app():
         }
     )
 
+    # Register REST API routes
     app.register_blueprint(chat_bp)
     app.register_blueprint(conversation_bp)
-    
+
     @app.get("/health")
     def health():
         return jsonify({
             "service": "energyshare-rag-assistant",
-            "status": "UP"
+            "status": "UP",
+            "instance": os.getenv("PORT", "5005")
         }), 200
 
     @app.get("/health/db")
@@ -50,7 +59,9 @@ def create_app():
             }), 200
 
         except Exception:
-            app.logger.exception("MySQL connection failed")
+            app.logger.exception(
+                "MySQL connection failed"
+            )
 
             return jsonify({
                 "database": "MySQL",

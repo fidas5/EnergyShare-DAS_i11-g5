@@ -1,0 +1,9 @@
+
+.git
+.idea
+*.iml
+.env
+.env.*
+target/classes
+target/test-classes
+target/original-*.jar

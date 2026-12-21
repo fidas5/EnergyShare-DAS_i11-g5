@@ -6,12 +6,12 @@ services:
       POSTGRES_DB: transaction_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-    ports: ["5432:5432"]
+    ports: ["5433:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
   rabbitmq:
     image: rabbitmq:3-management
     ports:
-      - "5672:5672"
-      - "15672:15672"   # console : http://localhost:15672 (guest / guest)
+      - "5673:5672"
+      - "15673:15672"   # console : http://localhost:15672 (guest / guest)
 volumes:
   pgdata:

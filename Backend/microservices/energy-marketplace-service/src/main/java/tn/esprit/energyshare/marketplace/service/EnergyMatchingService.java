@@ -1,14 +1,19 @@
 package tn.esprit.energyshare.marketplace.service;
 
-import org.springframework.stereotype.Service;
+import tn.esprit.energyshare.marketplace.dto.MatchingOfferDTO;
+import tn.esprit.energyshare.marketplace.dto.MatchingResultDTO;
 import tn.esprit.energyshare.marketplace.entity.EnergyOffer;
 import tn.esprit.energyshare.marketplace.entity.EnergyRequest;
 import tn.esprit.energyshare.marketplace.enums.OfferStatus;
-import tn.esprit.energyshare.marketplace.enums.RequestStatus;
 import tn.esprit.energyshare.marketplace.exception.ResourceNotFoundException;
 import tn.esprit.energyshare.marketplace.repository.EnergyOfferRepository;
 import tn.esprit.energyshare.marketplace.repository.EnergyRequestRepository;
 
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
@@ -25,49 +30,43 @@ public class EnergyMatchingService {
         this.requestRepository = requestRepository;
     }
 
-    public List<EnergyOffer> findMatchingOffers(String requestId) {
+    public MatchingResultDTO findMatchingOffers(String requestId) {
 
         EnergyRequest request = requestRepository.findById(requestId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Energy request not found: " + requestId
-                        )
-                );
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Energy request not found: " + requestId));
 
-        if (request.getStatus() != RequestStatus.OPEN
-                && request.getStatus() != RequestStatus.PARTIALLY_FULFILLED) {
-            throw new IllegalStateException(
-                    "This request is not open for matching"
-            );
+        LocalDateTime now = LocalDateTime.now();
+        if (!MarketplaceRules.open(request, now)) {
+            throw new IllegalStateException("Request is not available for matching");
         }
 
-        return offerRepository.findByStatus(OfferStatus.ACTIVE)
+        List<EnergyOffer> offers = offerRepository
+                .findByStatusAndEndTimeAfterAndRemainingKwhGreaterThan(OfferStatus.ACTIVE, now, 0)
                 .stream()
-                .filter(offer ->
-                        offer.getRemainingKwh() != null &&
-                                offer.getRemainingKwh() >= request.getRequestedKwh()
-                )
-                .filter(offer ->
-                        offer.getPricePerKwh() != null &&
-                                offer.getPricePerKwh()
-                                        .compareTo(request.getMaxPrice()) <= 0
-                )
-                .filter(offer ->
-                        offer.getZone() != null &&
-                                offer.getZone().trim().equalsIgnoreCase(
-                                        request.getZone().trim()
-                                )
-                )
-                .filter(offer ->
-                        !offer.getStartTime().isAfter(request.getStartTime())
-                                && !offer.getEndTime().isBefore(request.getEndTime())
-                )
-                .filter(offer ->
-                        !offer.getSellerHouseholdId().equals(
-                                request.getBuyerHouseholdId()
-                        )
-                )
-                .sorted(Comparator.comparing(EnergyOffer::getPricePerKwh))
+                .filter(offer -> MarketplaceRules.available(offer, now))
+                .filter(offer -> MarketplaceRules.compatible(offer, request))
+                .sorted(Comparator.comparing(EnergyOffer::getPricePerKwh)
+                        .thenComparing(EnergyOffer::getId))
                 .toList();
+
+        BigDecimal needed = MarketplaceRules.remaining(request);
+        BigDecimal missing = needed;
+        BigDecimal estimatedTotal = BigDecimal.ZERO;
+        List<MatchingOfferDTO> matches = new ArrayList<>();
+        for (EnergyOffer offer : offers) {
+            if (missing.signum() == 0) {
+                break;
+            }
+            BigDecimal suggested = BigDecimal.valueOf(offer.getRemainingKwh()).min(missing);
+            matches.add(new MatchingOfferDTO(offer.getId(), offer.getSellerHouseholdId(),
+                    offer.getPricePerKwh(), offer.getRemainingKwh(), suggested.doubleValue()));
+            missing = missing.subtract(suggested);
+            estimatedTotal = estimatedTotal.add(offer.getPricePerKwh().multiply(suggested));
+        }
+
+        return new MatchingResultDTO(requestId, request.getRequestedKwh(), request.getReservedKwh(),
+                needed.doubleValue(), needed.subtract(missing).doubleValue(), missing.doubleValue(),
+                estimatedTotal, missing.signum() == 0, matches);
     }
 }

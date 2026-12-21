@@ -1,22 +1,28 @@
 
 import os
 
-from flask import current_app
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
 def current_owner_id():
     """
-    Local-development identity only.
-
-    Replace this with a verified Keycloak JWT subject
-    before deploying the service publicly.
+    Temporary local development identity.
+    Replace with Keycloak JWT authentication later.
     """
-    if not current_app.debug:
+
+    dev_auth_enabled = (
+            os.getenv("DEV_AUTH_ENABLED", "false").lower()
+            == "true"
+    )
+
+    if not dev_auth_enabled:
         raise RuntimeError(
             "Authentication is not configured"
         )
 
     return os.getenv(
         "DEV_USER_ID",
-        "energyshare-dev-user",
+        "energyshare-dev-user"
     )

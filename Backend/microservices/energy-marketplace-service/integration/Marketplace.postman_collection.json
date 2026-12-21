@@ -1,0 +1,3524 @@
+{
+  "info": {
+    "name": "EnergyShare • Marketplace | Intégration 1.8",
+    "description": "Exécuter dans l’ordre sur la pile isolée du guide Integration-Globale.md. Contient des écritures de démonstration. Le premier appel génère les identifiants des foyers et les dates. Les tests d’expiration demandent environ 1 minute avec cette configuration. Les deux derniers dossiers sont optionnels et nécessitent l’arrêt puis le redémarrage manuel de Monitoring.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:18090",
+      "type": "string"
+    },
+    {
+      "key": "eurekaUrl",
+      "value": "http://127.0.0.1:18761",
+      "type": "string"
+    },
+    {
+      "key": "monitoringUrl",
+      "value": "http://127.0.0.1:18082",
+      "type": "string"
+    },
+    {
+      "key": "marketA",
+      "value": "http://127.0.0.1:18083",
+      "type": "string"
+    },
+    {
+      "key": "marketB",
+      "value": "http://127.0.0.1:18084",
+      "type": "string"
+    },
+    {
+      "key": "run",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "start",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "end",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "zone",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "seller",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sellerB",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "buyer",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "a",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "b",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "d",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "r",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "r2",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cancelOffer",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cancelRequest",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expireOffer",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expireRequest",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expireRes",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "deadline",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ports",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "testExpiration",
+      "value": "true",
+      "type": "string"
+    },
+    {
+      "key": "testConfirmation",
+      "value": "true",
+      "type": "string"
+    },
+    {
+      "key": "testOutage",
+      "value": "false",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 · Démarrage et découverte",
+      "description": "Le premier appel initialise un jeu de données unique. Vérifier Eureka et les deux ports via la Gateway.",
+      "item": [
+        {
+          "name": "Initialiser la session et vérifier Eureka",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{eurekaUrl}}/eureka/apps/ENERGY-MARKETPLACE-SERVICE",
+              "host": [
+                "{{eurekaUrl}}"
+              ],
+              "path": [
+                "eureka",
+                "apps",
+                "ENERGY-MARKETPLACE-SERVICE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const v=pm.collectionVariables, run=Date.now().toString(36);",
+                  "v.set(\"run\",run);",
+                  "for(const key of [\"buyer\",\"seller\",\"sellerB\",\"zone\"]) v.set(key,key+\"-\"+run);",
+                  "for(const key of [\"a\",\"b\",\"d\",\"r\",\"r2\",\"cancelOffer\",\"cancelRequest\",\"expireOffer\",\"expireRequest\",\"expireRes\",\"deadline\"]) v.unset(key);",
+                  "v.set(\"ports\",\"[]\");",
+                  "const iso=hours=>new Date(Date.now()+hours*3600000).toISOString().slice(0,19);",
+                  "v.set(\"start\",iso(48)); v.set(\"end\",iso(51));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.application.instance.filter(i=>i.status===\"UP\").length).to.be.at.least(2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Monitoring enregistré",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{eurekaUrl}}/eureka/apps/ENERGY-MONITORING-SERVICE",
+              "host": [
+                "{{eurekaUrl}}"
+              ],
+              "path": [
+                "eureka",
+                "apps",
+                "ENERGY-MONITORING-SERVICE"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.application.instance.some(i=>i.status===\"UP\")).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Surplus du foyer vendeur",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{monitoringUrl}}/api/internal/energy/surplus?householdId={{seller}}&startTime={{start}}&endTime={{end}}",
+              "host": [
+                "{{monitoringUrl}}"
+              ],
+              "path": [
+                "api",
+                "internal",
+                "energy",
+                "surplus"
+              ],
+              "query": [
+                {
+                  "key": "householdId",
+                  "value": "{{seller}}"
+                },
+                {
+                  "key": "startTime",
+                  "value": "{{start}}"
+                },
+                {
+                  "key": "endTime",
+                  "value": "{{end}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.surplusKwh).to.eql(5);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+          {
+            "name": "Gateway enregistrée",
+            "request": {
+              "method": "GET",
+              "header": [
+                {
+                  "key": "Accept",
+                  "value": "application/json"
+                }
+              ],
+              "url": {
+                "raw": "{{eurekaUrl}}/eureka/apps/API-GATEWAY",
+                "host": [
+                  "{{eurekaUrl}}"
+                ],
+                "path": [
+                  "eureka",
+                  "apps",
+                  "API-GATEWAY"
+                ]
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                    "const v = pm.collectionVariables, j = pm.response.json();",
+                    "pm.test(\"Réponse métier\", function () {",
+                    "  pm.expect(j.degraded).not.to.eql(true);",
+                    "  pm.expect(j.application.instance.some(i=>i.status===\"UP\")).to.eql(true);",
+                    "});"
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "Documentation OpenAPI via la Gateway",
+            "request": {
+              "method": "GET",
+              "header": [
+                {
+                  "key": "Accept",
+                  "value": "application/json"
+                }
+              ],
+              "url": {
+                "raw": "{{baseUrl}}/marketplace/v3/api-docs",
+                "host": [
+                  "{{baseUrl}}"
+                ],
+                "path": [
+                  "marketplace",
+                  "v3",
+                  "api-docs"
+                ]
+              }
+            },
+            "event": [
+              {
+                "listen": "test",
+                "script": {
+                  "type": "text/javascript",
+                  "exec": [
+                    "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                    "const v = pm.collectionVariables, j = pm.response.json();",
+                    "pm.test(\"Réponse métier\", function () {",
+                    "  pm.expect(j.degraded).not.to.eql(true);",
+                    "  for(const path of [\"/api/offers\",\"/api/requests\",\"/api/reservations\",\"/api/matching/requests/{requestId}/offers\"]) pm.expect(j.paths).to.have.property(path);",
+                    "});"
+                  ]
+                }
+              }
+            ]
+          },
+        {
+          "name": "Répartition de charge · 1",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/instance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "instance"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.service).to.eql(\"energy-marketplace-service\");",
+                  "  const ports=JSON.parse(v.get(\"ports\")); ports.push(j.instance); v.set(\"ports\",JSON.stringify(ports));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Répartition de charge · 2",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/instance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "instance"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.service).to.eql(\"energy-marketplace-service\");",
+                  "  const ports=JSON.parse(v.get(\"ports\")); ports.push(j.instance); v.set(\"ports\",JSON.stringify(ports));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Répartition de charge · 3",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/instance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "instance"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.service).to.eql(\"energy-marketplace-service\");",
+                  "  const ports=JSON.parse(v.get(\"ports\")); ports.push(j.instance); v.set(\"ports\",JSON.stringify(ports));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Répartition de charge · 4",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/instance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "instance"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.service).to.eql(\"energy-marketplace-service\");",
+                  "  const ports=JSON.parse(v.get(\"ports\")); ports.push(j.instance); v.set(\"ports\",JSON.stringify(ports));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Répartition de charge · 5",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/instance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "instance"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.service).to.eql(\"energy-marketplace-service\");",
+                  "  const ports=JSON.parse(v.get(\"ports\")); ports.push(j.instance); v.set(\"ports\",JSON.stringify(ports));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Répartition de charge · 6",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/instance",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "instance"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.service).to.eql(\"energy-marketplace-service\");",
+                  "  const ports=JSON.parse(v.get(\"ports\")); ports.push(j.instance); v.set(\"ports\",JSON.stringify(ports));",
+                  "  pm.expect([...new Set(ports)].sort()).to.eql([\"8083\",\"8084\"]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Offres et surplus",
+      "description": "Publier deux offres compatibles et vérifier les règles de capacité.",
+      "item": [
+        {
+          "name": "Publier A · 3 kWh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{seller}}\",\n  \"quantityKwh\": 3,\n  \"pricePerKwh\": 0.2,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"ACTIVE\");",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"a\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A · ramener le stock à 2 kWh",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{a}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{a}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantityKwh\": 2,\n  \"pricePerKwh\": 0.2,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.remainingKwh).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publier B · 3 kWh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{sellerB}}\",\n  \"quantityKwh\": 3,\n  \"pricePerKwh\": 0.3,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.pricePerKwh).to.eql(0.3);",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"b\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Historique des offres",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"a\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Offres vendeur A",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/household/{{seller}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "household",
+                "{{seller}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"a\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filtres prix, quantité, zone et période",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/available?zone={{zone}}&minQuantityKwh=2&maxPrice=0.25&startTime={{start}}&endTime={{end}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "{{zone}}"
+                },
+                {
+                  "key": "minQuantityKwh",
+                  "value": "2"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "0.25"
+                },
+                {
+                  "key": "startTime",
+                  "value": "{{start}}"
+                },
+                {
+                  "key": "endTime",
+                  "value": "{{end}}"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"a\"))).to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"b\"))).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Surplus dépassé · 2 + 4 > 5",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{seller}}\",\n  \"quantityKwh\": 4,\n  \"pricePerKwh\": 0.2,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Prix nul",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{seller}}\",\n  \"quantityKwh\": 1,\n  \"pricePerKwh\": 0,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Offre absente",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/absente-{{run}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "absente-{{run}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Offre à annuler",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{seller}}\",\n  \"quantityKwh\": 1,\n  \"pricePerKwh\": 0.2,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"cancelOffer\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annuler sans suppression physique",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{cancelOffer}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{cancelOffer}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Historique après annulation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{cancelOffer}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{cancelOffer}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"CANCELLED\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · Demandes et matching",
+      "description": "Vérifier le prix, le volume suggéré et les demandes annulées.",
+      "item": [
+        {
+          "name": "Nouvelle demande",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"buyerHouseholdId\": \"{{buyer}}\",\n  \"requestedKwh\": 6,\n  \"maxPrice\": 0.35,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"OPEN\");",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"d\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Couverture partielle · 5 sur 6",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/matching/requests/{{d}}/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "matching",
+                "requests",
+                "{{d}}",
+                "offers"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.missingKwh).to.eql(1);",
+                  "  pm.expect(j.fullyCovered).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Demander 4 kWh",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/{{d}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "{{d}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestedKwh\": 4,\n  \"maxPrice\": 0.35,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.requestedKwh).to.eql(4);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Historique des demandes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"d\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Demandes par foyer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/household/{{buyer}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "household",
+                "{{buyer}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"d\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Besoins disponibles",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/available?zone={{zone}}&minRemainingKwh=4",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "{{zone}}"
+                },
+                {
+                  "key": "minRemainingKwh",
+                  "value": "4"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"d\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Couverture complète · prix croissant",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/matching/requests/{{d}}/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "matching",
+                "requests",
+                "{{d}}",
+                "offers"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.fullyCovered).to.eql(true);",
+                  "  pm.expect(j.estimatedTotal).to.eql(1);",
+                  "  pm.expect(j.matches.map(x=>x.offerId)).to.eql([v.get(\"a\"),v.get(\"b\")]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Demande à annuler",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"buyerHouseholdId\": \"{{buyer}}\",\n  \"requestedKwh\": 1,\n  \"maxPrice\": 0.35,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"cancelRequest\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annuler la demande",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/{{cancelRequest}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "{{cancelRequest}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Historique après annulation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/{{cancelRequest}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "{{cancelRequest}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"CANCELLED\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Matching interdit après annulation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/matching/requests/{{cancelRequest}}/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "matching",
+                "requests",
+                "{{cancelRequest}}",
+                "offers"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Période invalide",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"buyerHouseholdId\": \"{{buyer}}\",\n  \"requestedKwh\": 4,\n  \"maxPrice\": 0.35,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{start}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Réservation, concurrence métier et restitution",
+      "description": "Les deux instances lisent les mêmes réservations. Les commandes répétées ne doivent pas modifier le stock deux fois.",
+      "item": [
+        {
+          "name": "Interdire sa propre offre",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{a}}\",\n  \"buyerHouseholdId\": \"{{seller}}\",\n  \"reservedKwh\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refuser un stock insuffisant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{a}}\",\n  \"buyerHouseholdId\": \"{{buyer}}\",\n  \"reservedKwh\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Réserver A sur la demande",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{a}}\",\n  \"requestId\": \"{{d}}\",\n  \"buyerHouseholdId\": \"{{buyer}}\",\n  \"reservedKwh\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"PENDING\");",
+                  "  pm.expect(j.pricePerKwh).to.eql(0.2);",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"r\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lecture directe A",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{marketA}}/api/reservations/{{r}}",
+              "host": [
+                "{{marketA}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"PENDING\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lecture directe B",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{marketB}}/api/reservations/{{r}}",
+              "host": [
+                "{{marketB}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"PENDING\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contrat Transaction",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{r}}/transaction",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r}}",
+                "transaction"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.energyKwh).to.eql(2);",
+                  "  pm.expect(j.pricePerKwh).to.eql(0.2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Réservations globales",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"r\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Achats du foyer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/household/{{buyer}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "household",
+                "{{buyer}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"r\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ventes du foyer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/seller/{{seller}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "seller",
+                "{{seller}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"r\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Historique par offre",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/offer/{{a}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "offer",
+                "{{a}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"r\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Historique par demande",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/request/{{d}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "request",
+                "{{d}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.some(x => x.id === v.get(\"r\"))).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Demande partiellement satisfaite",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/{{d}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "{{d}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.reservedKwh).to.eql(2);",
+                  "  pm.expect(j.status).to.eql(\"PARTIALLY_FULFILLED\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Matching du reste uniquement",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/matching/requests/{{d}}/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "matching",
+                "requests",
+                "{{d}}",
+                "offers"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.estimatedTotal).to.eql(0.6);",
+                  "  pm.expect(j.remainingNeedKwh).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annulation offre bloquée",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{a}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{a}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annulation demande bloquée",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/{{d}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "{{d}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Expiration prématurée",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{r}}/expire",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r}}",
+                "expire"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annulation idempotente · 1",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{r}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annulation idempotente · 2",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{r}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stock A restitué une seule fois",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{a}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{a}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.remainingKwh).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Demande rouverte",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/{{d}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "{{d}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.reservedKwh).to.eql(0);",
+                  "  pm.expect(j.status).to.eql(\"OPEN\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 · Confirmation simulée",
+      "description": "Uniquement pour le profil demo de la pile isolée. Désactiver avec testConfirmation=false.",
+      "item": [
+        {
+          "name": "Réserver B directement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{b}}\",\n  \"buyerHouseholdId\": \"{{buyer}}\",\n  \"reservedKwh\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testConfirmation\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"PENDING\");",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"r2\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirmer B · 1",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{r2}}/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r2}}",
+                "confirm"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testConfirmation\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"CONFIRMED\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirmer B · 2",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{r2}}/confirm",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r2}}",
+                "confirm"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testConfirmation\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"CONFIRMED\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Clôture de B",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{b}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{b}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testConfirmation\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"COMPLETED\");",
+                  "  pm.expect(j.confirmedKwh).to.eql(3);",
+                  "  pm.expect(j.remainingKwh).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annulation après confirmation interdite",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{r2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r2}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testConfirmation\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deuxième transaction interdite",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{r2}}/transaction",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{r2}}",
+                "transaction"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testConfirmation\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 · Expiration automatique",
+      "description": "Exécuter dans le Runner. Attendre environ 65 secondes. Désactiver avec testExpiration=false. Les deux JVM de la pile isolée utilisent UTC.",
+      "item": [
+        {
+          "name": "Créer une offre courte",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{seller}}\",\n  \"quantityKwh\": 1,\n  \"pricePerKwh\": 0.2,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{soonStart}}\",\n  \"endTime\": \"{{soonEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();",
+                  "const v=pm.collectionVariables; v.set(\"soonStart\",new Date(Date.now()+10000).toISOString().slice(0,19)); v.set(\"soonEnd\",new Date(Date.now()+40000).toISOString().slice(0,19)); v.set(\"deadline\",Date.now()+105000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"expireOffer\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Créer une demande courte",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"buyerHouseholdId\": \"{{buyer}}\",\n  \"requestedKwh\": 1,\n  \"maxPrice\": 0.35,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{soonStart}}\",\n  \"endTime\": \"{{soonEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"expireRequest\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Créer une réservation à laisser expirer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{a}}\",\n  \"requestId\": \"{{d}}\",\n  \"buyerHouseholdId\": \"{{buyer}}\",\n  \"reservedKwh\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"PENDING\");",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"expireRes\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Attendre le planificateur sans PATCH",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{expireRes}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{expireRes}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();",
+                  "setTimeout(function(){}, 4000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  if (j.status===\"PENDING\" && Date.now()<Number(v.get(\"deadline\"))) { pm.execution.setNextRequest(pm.info.requestId); } else { pm.expect(j.status).to.eql(\"EXPIRED\"); pm.expect(j.resolvedAt).to.be.a(\"string\"); }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Offre échue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{expireOffer}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{expireOffer}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"EXPIRED\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Demande échue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/{{expireRequest}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "{{expireRequest}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"EXPIRED\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rejouer l’expiration sans doublon",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/reservations/{{expireRes}}/expire",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "reservations",
+                "{{expireRes}}",
+                "expire"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"EXPIRED\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stock après expiration",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{a}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{a}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.remainingKwh).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Besoin après expiration",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/requests/{{d}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "{{d}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testExpiration\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.reservedKwh).to.eql(0);",
+                  "  pm.expect(j.status).to.eql(\"OPEN\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 · Panne Monitoring",
+      "description": "Exécuter uniquement ce dossier avec testOutage=true après avoir arrêté le conteneur monitoring de test. Aucun changement sur les services habituels.",
+      "item": [
+        {
+          "name": "Création impossible sans Monitoring",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{seller}}\",\n  \"quantityKwh\": 3,\n  \"pricePerKwh\": 0.2,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testOutage\") !== \"true\") pm.execution.skipRequest();",
+                  "const v=pm.collectionVariables, run=Date.now().toString(36);",
+                  "v.set(\"run\",run);",
+                  "for(const key of [\"buyer\",\"seller\",\"sellerB\",\"zone\"]) v.set(key,key+\"-\"+run);",
+                  "for(const key of [\"a\",\"b\",\"d\",\"r\",\"r2\",\"cancelOffer\",\"cancelRequest\",\"expireOffer\",\"expireRequest\",\"expireRes\",\"deadline\"]) v.unset(key);",
+                  "v.set(\"ports\",\"[]\");",
+                  "const iso=hours=>new Date(Date.now()+hours*3600000).toISOString().slice(0,19);",
+                  "v.set(\"start\",iso(48)); v.set(\"end\",iso(51));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aucune offre enregistrée",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/household/{{seller}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "household",
+                "{{seller}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testOutage\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 · Reprise Monitoring",
+      "description": "Après redémarrage et réinscription Eureka, lancer ce dossier seul avec testOutage=true.",
+      "item": [
+        {
+          "name": "Publication après reprise",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{seller}}\",\n  \"quantityKwh\": 3,\n  \"pricePerKwh\": 0.2,\n  \"zone\": \"{{zone}}\",\n  \"startTime\": \"{{start}}\",\n  \"endTime\": \"{{end}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testOutage\") !== \"true\") pm.execution.skipRequest();",
+                  "const v=pm.collectionVariables, run=Date.now().toString(36);",
+                  "v.set(\"run\",run);",
+                  "for(const key of [\"buyer\",\"seller\",\"sellerB\",\"zone\"]) v.set(key,key+\"-\"+run);",
+                  "for(const key of [\"a\",\"b\",\"d\",\"r\",\"r2\",\"cancelOffer\",\"cancelRequest\",\"expireOffer\",\"expireRequest\",\"expireRes\",\"deadline\"]) v.unset(key);",
+                  "v.set(\"ports\",\"[]\");",
+                  "const iso=hours=>new Date(Date.now()+hours*3600000).toISOString().slice(0,19);",
+                  "v.set(\"start\",iso(48)); v.set(\"end\",iso(51));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "const v = pm.collectionVariables, j = pm.response.json();",
+                  "pm.test(\"Réponse métier\", function () {",
+                  "  pm.expect(j.degraded).not.to.eql(true);",
+                  "  pm.expect(j.status).to.eql(\"ACTIVE\");",
+                  "  pm.expect(j.id).to.be.a(\"string\").and.not.empty;",
+                  "  v.set(\"a\",j.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annuler la publication de reprise",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/{{a}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{a}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.variables.get(\"testOutage\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

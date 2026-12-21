@@ -1,0 +1,351 @@
+
+services:
+
+  # ==========================================
+  # EUREKA SERVER
+  # ==========================================
+  eureka-server:
+    build:
+      context: ./Backend/eureka-server/eureka-server
+      dockerfile: Dockerfile
+
+    container_name: eureka-server
+
+    ports:
+      - "8761:8761"
+
+    environment:
+      SPRING_APPLICATION_NAME: eureka-server
+      SERVER_PORT: "8761"
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "false"
+      EUREKA_CLIENT_FETCH_REGISTRY: "false"
+
+    restart: unless-stopped
+
+
+  # ==========================================
+  # API GATEWAY
+  # ==========================================
+  api-gateway:
+    build:
+      context: ./Backend/api-gateway
+      dockerfile: Dockerfile
+
+    container_name: api-gateway
+
+    ports:
+      - "127.0.0.1:8090:8090"
+
+    environment:
+      SPRING_APPLICATION_NAME: api-gateway
+      SERVER_PORT: "8090"
+
+      EUREKA_CLIENT_ENABLED: "true"
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "true"
+      EUREKA_CLIENT_FETCH_REGISTRY: "true"
+
+      EUREKA_SERVER_URL: "http://eureka-server:8761/eureka/"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
+
+    depends_on:
+      - eureka-server
+
+    restart: unless-stopped
+
+
+  # ==========================================
+  # ENERGY MARKETPLACE SERVICE
+  # ==========================================
+  energy-marketplace-service:
+    build:
+      context: ./Backend/microservices/energy-marketplace-service
+      dockerfile: Dockerfile
+
+    container_name: energy-marketplace-service
+
+    ports:
+      - "8083:8083"
+
+    environment:
+      SPRING_APPLICATION_NAME: energy-marketplace-service
+      SERVER_PORT: "8083"
+
+      # MongoDB Atlas
+      MONGODB_URI: "${MONGODB_URI:?MONGODB_URI is required}"
+
+      # Eureka
+      EUREKA_CLIENT_ENABLED: "true"
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "true"
+      EUREKA_CLIENT_FETCH_REGISTRY: "true"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
+
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_INSTANCE_HOSTNAME: energy-marketplace-service
+
+    depends_on:
+      - eureka-server
+
+    restart: unless-stopped
+
+
+  # ==========================================
+  # POSTGRESQL - MONITORING
+  # ==========================================
+  monitoring-postgres:
+    image: postgres:17
+
+    container_name: monitoring-postgres
+
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:?POSTGRES_DB is required}"
+      POSTGRES_USER: "${POSTGRES_USER:?POSTGRES_USER is required}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+
+    ports:
+      - "127.0.0.1:5433:5432"
+
+    volumes:
+      - monitoring-postgres-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
+
+  # ==========================================
+  # ENERGY MONITORING SERVICE
+  # ==========================================
+  energy-monitoring-service:
+    build:
+      context: ./Backend/microservices/energy-monitoring-service
+      dockerfile: Dockerfile
+
+    container_name: energy-monitoring-service
+
+    ports:
+      - "8082:8082"
+
+    environment:
+      SPRING_APPLICATION_NAME: energy-monitoring-service
+      SERVER_PORT: "8082"
+
+      # PostgreSQL
+      DB_URL: "jdbc:postgresql://monitoring-postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}"
+      DB_USERNAME: "${POSTGRES_USER:?POSTGRES_USER is required}"
+      DB_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+
+      # Eureka
+      EUREKA_CLIENT_ENABLED: "true"
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "true"
+      EUREKA_CLIENT_FETCH_REGISTRY: "true"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
+
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_INSTANCE_HOSTNAME: energy-monitoring-service
+
+    depends_on:
+      eureka-server:
+        condition: service_started
+      monitoring-postgres:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+
+  # ==========================================
+  # POSTGRESQL - TRANSACTION
+  # ==========================================
+  transaction-postgres:
+    image: postgres:17
+    container_name: transaction-postgres
+    environment:
+      POSTGRES_DB: transaction_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${TRANSACTION_DB_PASSWORD:-postgres}"
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - transaction-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+
+  # ==========================================
+  # RABBITMQ - TRANSACTION EVENTS
+  # ==========================================
+  transaction-rabbitmq:
+    image: rabbitmq:3-management
+    container_name: transaction-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+
+  # ==========================================
+  # ENERGY TRANSACTION SERVICE
+  # ==========================================
+  energy-transaction-service:
+    build:
+      context: ./Backend/microservices/energy-transaction-service
+      dockerfile: Dockerfile
+    container_name: energy-transaction-service
+    ports:
+      - "8084:8084"
+    environment:
+      SPRING_APPLICATION_NAME: transaction-service
+      SERVER_PORT: "8084"
+
+      # PostgreSQL Transaction (base isolee du microservice)
+      DB_URL: "jdbc:postgresql://transaction-postgres:5432/transaction_db"
+      DB_USER: postgres
+      DB_PASSWORD: "${TRANSACTION_DB_PASSWORD:-postgres}"
+
+      # RabbitMQ
+      RABBITMQ_HOST: transaction-rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: guest
+      RABBITMQ_PASSWORD: guest
+
+      # Marketplace : appel interne au reseau Docker
+      MARKETPLACE_URL: "http://energy-marketplace-service:8083/api"
+
+      # Eureka
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
+      EUREKA_CLIENT_REGISTER_WITH_EUREKA: "true"
+      EUREKA_CLIENT_FETCH_REGISTRY: "true"
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
+
+    depends_on:
+      eureka-server:
+        condition: service_started
+      energy-marketplace-service:
+        condition: service_started
+      transaction-postgres:
+        condition: service_healthy
+      transaction-rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+
+  # ==========================================
+  # MYSQL - RAG ASSISTANT
+  # ==========================================
+  rag-mysql:
+    image: mysql:8.4
+
+    container_name: rag-mysql
+
+    environment:
+      MYSQL_ROOT_PASSWORD: "${RAG_MYSQL_ROOT_PASSWORD:?RAG_MYSQL_ROOT_PASSWORD is required}"
+      MYSQL_DATABASE: energyshare_rag_db
+      MYSQL_USER: energyshare_rag
+      MYSQL_PASSWORD: "${RAG_MYSQL_PASSWORD:?RAG_MYSQL_PASSWORD is required}"
+
+    ports:
+      - "127.0.0.1:3307:3306"
+
+    volumes:
+      - rag-mysql-data:/var/lib/mysql
+
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -e 'SELECT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+    restart: unless-stopped
+
+
+  # ==========================================
+  # RAG ASSISTANT SERVICE
+  # Flask + LangChain + ChromaDB + Ollama
+  # ==========================================
+  rag-assistant-service:
+    build:
+      context: ./Backend/microservices/rag-assistant-service
+      dockerfile: Dockerfile
+
+    container_name: rag-assistant-service
+
+    ports:
+      - "127.0.0.1:5006:5006"
+
+    environment:
+      # Flask
+      PORT: "5006"
+      FLASK_HOST: "0.0.0.0"
+      FLASK_DEBUG: "false"
+      SECRET_KEY: "${RAG_SECRET_KEY:?RAG_SECRET_KEY is required}"
+
+      # Local development identity
+      DEV_AUTH_ENABLED: "${RAG_DEV_AUTH_ENABLED:-false}"
+      DEV_USER_ID: energyshare-dev-user
+
+      # MySQL
+      MYSQL_HOST: rag-mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: energyshare_rag
+      MYSQL_PASSWORD: "${RAG_MYSQL_PASSWORD:?RAG_MYSQL_PASSWORD is required}"
+      MYSQL_DATABASE: energyshare_rag_db
+
+      # Ollama installed on Windows
+      OLLAMA_BASE_URL: "${RAG_OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
+      OLLAMA_MODEL: "${RAG_OLLAMA_MODEL:-llama3}"
+
+      # Hugging Face embeddings cache
+      HF_HOME: /app/.cache/huggingface
+
+      # Eureka
+      EUREKA_CLIENT_ENABLED: "true"
+      EUREKA_SERVER_URL: "http://eureka-server:8761/eureka/"
+      SPRING_APPLICATION_NAME: rag-assistant-service
+      EUREKA_INSTANCE_HOSTNAME: rag-assistant-service
+      EUREKA_INSTANCE_PORT: "5006"
+
+    depends_on:
+      eureka-server:
+        condition: service_started
+      rag-mysql:
+        condition: service_healthy
+
+    volumes:
+      - rag-chroma-data:/app/chroma_db
+      - rag-huggingface-cache:/app/.cache/huggingface
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5006/health/db', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 5m
+
+    restart: unless-stopped
+
+
+# ==========================================
+# PERSISTENT VOLUMES
+# ==========================================
+volumes:
+  monitoring-postgres-data:
+  transaction-postgres-data:
+  rag-mysql-data:
+  rag-chroma-data:
+  rag-huggingface-cache:

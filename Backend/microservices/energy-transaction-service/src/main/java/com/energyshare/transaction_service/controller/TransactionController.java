@@ -40,11 +40,16 @@ public class TransactionController {
 
     private final TransactionService service;
 
+    /**
+     * Cree une transaction a partir d'une reservation valide du Marketplace.
+     * Les montants et les identifiants des participants sont recuperes cote serveur.
+     */
     @PostMapping
     public ResponseEntity<TransactionResponse> create(AuthenticatedUser user,
-                                                      @Valid @RequestBody CreateTransactionRequest request) {
-        Transaction tx = service.create(request.reservationId(), user);
-        return ResponseEntity.created(URI.create("/api/transactions/" + tx.getId())).body(TransactionResponse.from(tx));
+                                                       @Valid @RequestBody CreateTransactionRequest request) {
+        Transaction created = service.create(request.reservationId(), user);
+        URI location = URI.create("/api/transactions/" + created.getId());
+        return ResponseEntity.created(location).body(TransactionResponse.from(created));
     }
 
     @GetMapping("/{id}")

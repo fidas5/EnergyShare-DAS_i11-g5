@@ -8,6 +8,8 @@ import tn.esprit.energyshare.marketplace.dto.UpdateOfferRequest;
 import tn.esprit.energyshare.marketplace.entity.EnergyOffer;
 import tn.esprit.energyshare.marketplace.service.EnergyOfferService;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
@@ -38,6 +40,27 @@ public class EnergyOfferController {
         return ResponseEntity.ok(
                 service.getAllOffers()
         );
+    }
+
+    @GetMapping("/household/{householdId}")
+    public List<EnergyOffer> getByHousehold(@PathVariable String householdId) {
+        return service.getByHousehold(householdId);
+    }
+
+    @GetMapping("/available")
+    public List<EnergyOffer> getAvailableOffers(
+            @RequestParam(required = false) String zone,
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(required = false) Double minQuantityKwh,
+            @RequestParam(required = false) LocalDateTime startTime,
+            @RequestParam(required = false) LocalDateTime endTime) {
+        return service.getAvailableOffers(zone, maxPrice, minQuantityKwh, startTime, endTime);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancelOffer(@PathVariable String id) {
+        service.cancelOffer(id);
     }
 
     // GET /api/offers/{id}
