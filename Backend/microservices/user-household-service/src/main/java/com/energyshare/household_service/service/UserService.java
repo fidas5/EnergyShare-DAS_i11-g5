@@ -1,0 +1,57 @@
+package com.energyshare.household_service.service;
+
+import com.energyshare.household_service.entity.User;
+import com.energyshare.household_service.exception.ResourceNotFoundException;
+import com.energyshare.household_service.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class UserService {
+
+    private final UserRepository repo;
+    private final HouseholdService householdService;
+
+    public List<User> findAll() {
+        return repo.findAll();
+    }
+
+    public User findById(Long id) {
+        return repo.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User", id));
+    }
+
+    public User create(User u) {
+        u.setId(null);
+        if (repo.existsByEmail(u.getEmail())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already used");
+        }
+        if (u.getHouseholdId() != null) {
+            householdService.findById(u.getHouseholdId());
+        }
+        return repo.save(u);
+    }
+
+    public User update(Long id, User in) {
+        User e = findById(id);
+        if (in.getHouseholdId() != null) {
+            householdService.findById(in.getHouseholdId());
+        }
+        e.setFirstName(in.getFirstName());
+        e.setLastName(in.getLastName());
+        e.setEmail(in.getEmail());
+        e.setPhone(in.getPhone());
+        e.setRole(in.getRole());
+        e.setHouseholdId(in.getHouseholdId());
+        return repo.save(e);
+    }
+
+    public void delete(Long id) {
+        repo.delete(findById(id));
+    }
+}
