@@ -1,9 +1,12 @@
 package tn.esprit.energyshare.marketplace;
 
+import tn.esprit.energyshare.marketplace.service.HouseholdVerificationService;
+
 import com.mongodb.client.result.UpdateResult;
 import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tn.esprit.energyshare.marketplace.service.EnergyOfferService;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -41,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class EnergyReservationLifecycleTest {
     private final MongoTemplate mongo = mock(MongoTemplate.class);
     private final EnergyReservationRepository repository = mock(EnergyReservationRepository.class);
-    private final EnergyReservationService service = new EnergyReservationService(repository, mongo);
+    private final EnergyReservationService service = new EnergyReservationService(repository, mongo, mock(EnergyOfferService.class), mock(HouseholdVerificationService.class));
     private final LocalDateTime now = LocalDateTime.now();
     private final EnergyReservation reservation = new EnergyReservation();
     private final EnergyOffer offer = new EnergyOffer();

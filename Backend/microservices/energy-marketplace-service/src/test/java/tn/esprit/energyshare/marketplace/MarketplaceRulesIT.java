@@ -3,7 +3,6 @@ package tn.esprit.energyshare.marketplace;
 import com.mongodb.MongoException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
-import org.springframework.context.annotation.Bean;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -24,16 +23,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class MarketplaceRulesIT extends MarketplaceMongoTest {
 
     @TestConfiguration
-    @Import({EnergyOfferService.class, EnergyRequestService.class, EnergyMatchingService.class})
-    static class Services {
-        @Bean
-        MonitoringVerificationService monitoring() {
-            return new MonitoringVerificationService((seller, start, end) ->
-                    new SurplusResponseDTO(seller, 5.0, start, end));
-        }
-    }
+    @Import({EnergyRequestService.class, EnergyMatchingService.class})
+    static class Services {}
 
-    private final LocalDateTime start = future.withNano(0);
+    private final LocalDateTime start = LocalDateTime.now().plusDays(1).toLocalDate().atTime(8, 0);
     private final LocalDateTime end = start.plusHours(2);
 
     private CreateOfferRequest offer(String seller, double kwh, String price) {
@@ -58,10 +51,28 @@ class MarketplaceRulesIT extends MarketplaceMongoTest {
             assertEquals(3, offers.getOfferById(first.getId()).getQuantityKwh());
             offers.cancelOffer(second.getId());
             offers.createOffer(offer("seller", 2, "0.3"));
+            assertEquals(409, assertThrows(ResponseStatusException.class, () ->
+                    offers.createOffer(new CreateOfferRequest("seller", 1.0, BigDecimal.ONE,
+                            "Tunis", end, end.plusHours(1)))).getStatusCode().value());
             offers.createOffer(new CreateOfferRequest("seller", 5.0, BigDecimal.ONE,
-                    "Tunis", end, end.plusHours(1)));
+                    "Tunis", start.plusDays(1), end.plusDays(1)));
             offers.createOffer(offer("different", 5, "0.3"));
             assertEquals(5, offers.getAllOffers().size());
+        }
+    }
+
+    @Test
+    void expiredOfferOnlyConsumesItsConfirmedEnergy() {
+        try (var ctx = instance(Services.class)) {
+            var offers = ctx.getBean(EnergyOfferService.class);
+            var original = offers.createOffer(offer("seller", 5, "0.3"));
+            var mongo = ctx.getBean(MongoTemplate.class);
+            mongo.updateFirst(org.springframework.data.mongodb.core.query.Query.query(
+                    org.springframework.data.mongodb.core.query.Criteria.where("_id").is(original.getId())),
+                    new org.springframework.data.mongodb.core.query.Update().set("status", OfferStatus.EXPIRED)
+                            .set("confirmedKwh", 2.0).set("remainingKwh", 3.0), EnergyOffer.class);
+            offers.createOffer(offer("seller", 3, "0.3"));
+            assertThrows(ResponseStatusException.class, () -> offers.createOffer(offer("seller", 1, "0.3")));
         }
     }
 
@@ -133,6 +144,25 @@ class MarketplaceRulesIT extends MarketplaceMongoTest {
             assertEquals(0, result.estimatedTotal().compareTo(new BigDecimal("0.90")));
             assertEquals(List.of(a.getId(), b.getId()).stream().sorted().toList(),
                     result.matches().stream().map(MatchingOfferDTO::offerId).toList());
+        }
+    }
+
+    @Test
+    void reducedSurplusRollsBackReservationAndRequest() {
+        try (var ctx = instance(Services.class)) {
+            var offers = ctx.getBean(EnergyOfferService.class);
+            var requests = ctx.getBean(EnergyRequestService.class);
+            var service = ctx.getBean(EnergyReservationService.class);
+            String offer = offers.createOffer(offer("seller", 5, "0.2")).getId();
+            String id = requests.createRequest(need("buyer", 5)).getId();
+            surplusKwh = 3;
+            assertEquals(409, assertThrows(ResponseStatusException.class, () ->
+                    service.createReservation(new CreateReservationRequest(offer, id, "buyer", 5.0)))
+                    .getStatusCode().value());
+            assertEquals(5, offers.getOfferById(offer).getRemainingKwh());
+            assertEquals(0, requests.getRequestById(id).getReservedKwh());
+            assertEquals(RequestStatus.OPEN, requests.getRequestById(id).getStatus());
+            assertTrue(service.getAll().isEmpty());
         }
     }
 

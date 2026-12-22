@@ -25,20 +25,24 @@ public class EnergyRequestService {
     private final EnergyRequestRepository repository;
     private final EnergyReservationRepository reservations;
     private final MongoTemplate mongoTemplate;
+    private final HouseholdVerificationService households;
 
     public EnergyRequestService(EnergyRequestRepository repository,
-            EnergyReservationRepository reservations, MongoTemplate mongoTemplate) {
+            EnergyReservationRepository reservations, MongoTemplate mongoTemplate,
+            HouseholdVerificationService households) {
         this.repository = repository;
         this.reservations = reservations;
         this.mongoTemplate = mongoTemplate;
+        this.households = households;
     }
 
     public EnergyRequest createRequest(CreateRequestDTO dto) {
         if (dto.buyerHouseholdId() == null || dto.buyerHouseholdId().isBlank()) {
             throw new IllegalArgumentException("Buyer household ID is required");
         }
-        validate(dto.requestedKwh(), dto.maxPrice(), dto.zone(), dto.startTime(), dto.endTime());
+        MarketplaceRules.validateListing(dto.requestedKwh(), dto.maxPrice(), dto.zone(), dto.startTime(), dto.endTime());
 
+        households.verifyBuyer(dto.buyerHouseholdId(), dto.zone());
         EnergyRequest request = new EnergyRequest();
         request.setBuyerHouseholdId(dto.buyerHouseholdId().trim());
         request.setRequestedKwh(dto.requestedKwh());
@@ -63,7 +67,7 @@ public class EnergyRequestService {
         if (householdId == null || householdId.isBlank()) {
             throw new IllegalArgumentException("Buyer household ID is required");
         }
-        return repository.findByBuyerHouseholdId(householdId);
+        return repository.findByBuyerHouseholdId(householdId.trim());
     }
 
     public List<EnergyRequest> getAvailableRequests(String zone, Double minRemainingKwh) {
@@ -85,8 +89,10 @@ public class EnergyRequestService {
     }
 
     public EnergyRequest updateRequest(String id, UpdateRequestDTO dto) {
-        validate(dto.requestedKwh(), dto.maxPrice(), dto.zone(), dto.startTime(), dto.endTime());
-        return applyChange(id, new Update()
+        MarketplaceRules.validateListing(dto.requestedKwh(), dto.maxPrice(), dto.zone(), dto.startTime(), dto.endTime());
+        EnergyRequest request = getRequestById(id);
+        households.verifyBuyer(request.getBuyerHouseholdId(), dto.zone());
+        return applyChange(request, new Update()
                 .set("requestedKwh", dto.requestedKwh())
                 .set("maxPrice", dto.maxPrice())
                 .set("zone", dto.zone().trim())
@@ -95,11 +101,10 @@ public class EnergyRequestService {
     }
 
     public void cancelRequest(String id) {
-        applyChange(id, new Update().set("status", RequestStatus.CANCELLED));
+        applyChange(getRequestById(id), new Update().set("status", RequestStatus.CANCELLED));
     }
 
-    private EnergyRequest applyChange(String id, Update update) {
-        EnergyRequest request = getRequestById(id);
+    private EnergyRequest applyChange(EnergyRequest request, Update update) {
         if (request.getStatus() != RequestStatus.OPEN || request.getEndTime() == null
                 || !request.getEndTime().isAfter(LocalDateTime.now())) {
             throw new IllegalStateException("Only open, unexpired requests can be changed");
@@ -124,21 +129,5 @@ public class EnergyRequestService {
             throw new IllegalStateException("Request changed or expired. Refresh and retry.");
         }
         return result;
-    }
-
-    private void validate(Double quantity, BigDecimal maxPrice, String zone,
-            LocalDateTime start, LocalDateTime end) {
-        if (quantity == null || !Double.isFinite(quantity) || quantity <= 0) {
-            throw new IllegalArgumentException("Requested quantity must be positive");
-        }
-        if (maxPrice == null || maxPrice.signum() <= 0) {
-            throw new IllegalArgumentException("Max price must be positive");
-        }
-        if (zone == null || zone.isBlank()) {
-            throw new IllegalArgumentException("Zone is required");
-        }
-        if (start == null || end == null || !start.isBefore(end) || !end.isAfter(LocalDateTime.now())) {
-            throw new IllegalArgumentException("Invalid availability period");
-        }
     }
 }

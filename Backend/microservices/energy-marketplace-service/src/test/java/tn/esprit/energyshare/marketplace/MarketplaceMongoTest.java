@@ -1,5 +1,7 @@
 package tn.esprit.energyshare.marketplace;
 
+import tn.esprit.energyshare.marketplace.service.HouseholdVerificationService;
+
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -14,6 +16,9 @@ import tn.esprit.energyshare.marketplace.repository.EnergyReservationRepository;
 import tn.esprit.energyshare.marketplace.repository.EnergyOfferRepository;
 import tn.esprit.energyshare.marketplace.repository.EnergyRequestRepository;
 import tn.esprit.energyshare.marketplace.service.EnergyReservationService;
+import tn.esprit.energyshare.marketplace.service.EnergyOfferService;
+import tn.esprit.energyshare.marketplace.service.MonitoringVerificationService;
+import tn.esprit.energyshare.marketplace.dto.SurplusResponseDTO;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -28,6 +33,7 @@ abstract class MarketplaceMongoTest {
 
 
     private final String database = "marketplace_test_" + UUID.randomUUID().toString().replace("-", "");
+    protected volatile double surplusKwh = 5.0;
     protected final LocalDateTime past = LocalDateTime.now().minusHours(1);
     protected final LocalDateTime future = LocalDateTime.now().plusHours(1);
 
@@ -49,7 +55,12 @@ abstract class MarketplaceMongoTest {
         context.registerBean(EnergyRequestRepository.class, () ->
                 new MongoRepositoryFactory(context.getBean(MongoTemplate.class))
                         .getRepository(EnergyRequestRepository.class));
-        context.register(Transactions.class, MongoTransactionConfig.class, EnergyReservationService.class);
+        context.registerBean(HouseholdVerificationService.class, () -> org.mockito.Mockito.mock(HouseholdVerificationService.class));
+        context.registerBean(MonitoringVerificationService.class, () ->
+                new MonitoringVerificationService((seller, start, end) ->
+                        new SurplusResponseDTO(seller, surplusKwh, start, end)));
+        context.register(Transactions.class, MongoTransactionConfig.class,
+                EnergyOfferService.class, EnergyReservationService.class);
         if (extra.length > 0) {
             context.getEnvironment().getPropertySources().addFirst(new MapPropertySource(
                     "expirationTest", Map.of("marketplace.expiration.delay-ms", "150",

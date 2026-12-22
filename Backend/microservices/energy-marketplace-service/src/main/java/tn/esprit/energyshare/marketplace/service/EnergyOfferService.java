@@ -18,6 +18,8 @@ import tn.esprit.energyshare.marketplace.repository.EnergyOfferRepository;
 import tn.esprit.energyshare.marketplace.repository.EnergyReservationRepository;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -31,6 +33,7 @@ public class EnergyOfferService {
     private final EnergyOfferRepository repository;
     private final EnergyReservationRepository reservations;
     private final MongoTemplate mongoTemplate;
+    private final HouseholdVerificationService households;
 
     private final MonitoringVerificationService monitoringVerificationService;
 
@@ -39,11 +42,13 @@ public class EnergyOfferService {
             EnergyOfferRepository repository,
             EnergyReservationRepository reservations,
             MongoTemplate mongoTemplate,
-            MonitoringVerificationService monitoringVerificationService
+            MonitoringVerificationService monitoringVerificationService,
+            HouseholdVerificationService households
     ) {
         this.repository = repository;
         this.reservations = reservations;
         this.mongoTemplate = mongoTemplate;
+        this.households = households;
         this.monitoringVerificationService = monitoringVerificationService;
     }
 
@@ -55,7 +60,7 @@ public class EnergyOfferService {
     public EnergyOffer createOffer(CreateOfferRequest request) {
 
         // 1. Validate offer information
-        validateOffer(
+        MarketplaceRules.validateListing(
                 request.quantityKwh(),
                 request.pricePerKwh(),
                 request.zone(),
@@ -72,9 +77,10 @@ public class EnergyOfferService {
             );
         }
 
-        // 3. Verify energy surplus through OpenFeign
-        // Marketplace -> Eureka -> Monitoring
+        // 3. Verify seller eligibility and energy surplus through OpenFeign
+        // Marketplace -> Eureka -> Household and Monitoring
         String sellerId = request.sellerHouseholdId().trim();
+        households.verifySeller(sellerId, request.zone(), request.pricePerKwh());
         verifyCapacity(sellerId, null,
                 request.quantityKwh(),
                 request.startTime(),
@@ -141,7 +147,7 @@ public class EnergyOfferService {
         if (householdId == null || householdId.isBlank()) {
             throw new IllegalArgumentException("Seller household ID is required");
         }
-        return repository.findBySellerHouseholdId(householdId);
+        return repository.findBySellerHouseholdId(householdId.trim());
     }
 
     public List<EnergyOffer> getAvailableOffers(String zone, BigDecimal maxPrice,
@@ -176,8 +182,9 @@ public class EnergyOfferService {
     @Transactional
     public EnergyOffer updateOffer(String id, UpdateOfferRequest request) {
         EnergyOffer offer = getEditableOffer(id);
-        validateOffer(request.quantityKwh(), request.pricePerKwh(), request.zone(),
+        MarketplaceRules.validateListing(request.quantityKwh(), request.pricePerKwh(), request.zone(),
                 request.startTime(), request.endTime());
+        households.verifySeller(offer.getSellerHouseholdId(), request.zone(), request.pricePerKwh());
         verifyCapacity(offer.getSellerHouseholdId(), offer.getId(),
                 request.quantityKwh(), request.startTime(), request.endTime());
 
@@ -190,6 +197,11 @@ public class EnergyOfferService {
                 .set("endTime", request.endTime()));
     }
 
+    void verifyForReservation(EnergyOffer offer) {
+        verifyCapacity(offer.getSellerHouseholdId(), offer.getId(), offer.getQuantityKwh(),
+                offer.getStartTime(), offer.getEndTime());
+    }
+
     private void verifyCapacity(String seller, String replacedId, double quantity,
             LocalDateTime start, LocalDateTime end) {
         // Two new offers have different ids. Force concurrent transactions for one
@@ -198,26 +210,47 @@ public class EnergyOfferService {
                 new Update().inc("revision", 1L), "marketplace_seller_revisions");
 
         LocalDateTime now = LocalDateTime.now();
+        LocalDateTime firstDay = start.toLocalDate().atStartOfDay();
+        LocalDateTime limit = end.minusNanos(1).toLocalDate().plusDays(1).atStartOfDay();
         Criteria overlap = Criteria.where("sellerHouseholdId").is(seller)
-                .and("status").in(OfferStatus.ACTIVE, OfferStatus.COMPLETED)
-                .and("startTime").lt(end)
-                .and("endTime").gt(start.isAfter(now) ? start : now);
+                .and("status").in(OfferStatus.ACTIVE, OfferStatus.COMPLETED, OfferStatus.EXPIRED)
+                .and("startTime").lt(limit)
+                .and("endTime").gt(firstDay);
         if (replacedId != null) {
             overlap.and("_id").ne(replacedId);
         }
-        Query query = Query.query(overlap);
-        query.fields().include("quantityKwh");
-        BigDecimal total = BigDecimal.valueOf(quantity);
-        for (EnergyOffer existing : mongoTemplate.find(query, EnergyOffer.class)) {
-            if (!MarketplaceRules.positive(existing.getQuantityKwh())) {
-                throw new IllegalStateException("Invalid quantity on overlapping offer");
+        List<EnergyOffer> others = mongoTemplate.find(Query.query(overlap), EnergyOffer.class);
+        // Monitoring reports a daily balance. All time slots share that balance.
+        for (LocalDateTime day = firstDay; day.isBefore(limit); day = day.plusDays(1)) {
+            LocalDateTime next = day.plusDays(1);
+            BigDecimal total = dailyShare(quantity, start, end, day, next);
+            for (EnergyOffer other : others) {
+                boolean expired = other.getStatus() == OfferStatus.EXPIRED
+                        || (other.getStatus() == OfferStatus.ACTIVE && !other.getEndTime().isAfter(now));
+                if (!MarketplaceRules.positive(other.getQuantityKwh())
+                        || !Double.isFinite(other.getConfirmedKwh()) || other.getConfirmedKwh() < 0) {
+                    throw new IllegalStateException("Invalid balance on another offer");
+                }
+                double committed = expired ? other.getConfirmedKwh() : other.getQuantityKwh();
+                total = total.add(dailyShare(committed, other.getStartTime(), other.getEndTime(), day, next));
             }
-            total = total.add(BigDecimal.valueOf(existing.getQuantityKwh()));
+            monitoringVerificationService.verifySurplus(seller, total.doubleValue(),
+                    start.isAfter(day) ? start : day, end.isBefore(next) ? end : next);
         }
-        monitoringVerificationService.verifySurplus(seller, total.doubleValue(), start, end);
         if (!end.isAfter(LocalDateTime.now())) {
             throw new IllegalStateException("Offer expired during surplus verification");
         }
+    }
+
+    private static BigDecimal dailyShare(double kwh, LocalDateTime start, LocalDateTime end,
+            LocalDateTime day, LocalDateTime next) {
+        LocalDateTime from = start.isAfter(day) ? start : day;
+        LocalDateTime to = end.isBefore(next) ? end : next;
+        if (!from.isBefore(to)) {
+            return BigDecimal.ZERO;
+        }
+        return BigDecimal.valueOf(kwh).multiply(BigDecimal.valueOf(Duration.between(from, to).toMillis()))
+                .divide(BigDecimal.valueOf(Duration.between(start, end).toMillis()), MathContext.DECIMAL128);
     }
 
     public void cancelOffer(String id) {
@@ -226,10 +259,12 @@ public class EnergyOfferService {
 
     private EnergyOffer getEditableOffer(String id) {
         EnergyOffer offer = getOfferById(id);
-        if (offer.getStatus() != OfferStatus.ACTIVE || !offer.getEndTime().isAfter(LocalDateTime.now())) {
+        if (offer.getStatus() != OfferStatus.ACTIVE || offer.getEndTime() == null
+                || !offer.getEndTime().isAfter(LocalDateTime.now())) {
             throw new IllegalStateException("Only active, unexpired offers can be changed");
         }
-        if (offer.getConfirmedKwh() > 0
+        if (!MarketplaceRules.positive(offer.getQuantityKwh()) || offer.getRemainingKwh() == null
+                || !Double.isFinite(offer.getRemainingKwh()) || offer.getConfirmedKwh() > 0
                 || Math.abs(offer.getQuantityKwh() - offer.getRemainingKwh()) > 1e-6
                 || reservations.existsByOfferIdAndStatusIn(offer.getId(),
                         List.of(ReservationStatus.PENDING, ReservationStatus.CONFIRMED))) {
@@ -253,61 +288,4 @@ public class EnergyOfferService {
         return result;
     }
 
-    // ==========================================
-    // BUSINESS VALIDATION
-    // ==========================================
-
-    private void validateOffer(
-            Double quantity,
-            BigDecimal price,
-            String zone,
-            LocalDateTime start,
-            LocalDateTime end
-    ) {
-
-        // Quantity validation
-        if (quantity == null ||
-                !Double.isFinite(quantity) ||
-                quantity <= 0) {
-
-            throw new IllegalArgumentException(
-                    "Quantity must be greater than zero"
-            );
-        }
-
-        // Price validation
-        if (price == null ||
-                price.compareTo(BigDecimal.ZERO) <= 0) {
-
-            throw new IllegalArgumentException(
-                    "Price must be greater than zero"
-            );
-        }
-
-        // Zone validation
-        if (zone == null || zone.isBlank()) {
-
-            throw new IllegalArgumentException(
-                    "Zone is required"
-            );
-        }
-
-        // Period validation
-        if (start == null ||
-                end == null ||
-                !start.isBefore(end)) {
-
-            throw new IllegalArgumentException(
-                    "Invalid availability period"
-            );
-        }
-
-        // End time must be in the future
-        if (!end.isAfter(LocalDateTime.now())) {
-
-            throw new IllegalArgumentException(
-                    "Offer end time must be in the future"
-            );
-        }
-    }
 }

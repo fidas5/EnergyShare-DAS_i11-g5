@@ -2,10 +2,13 @@ package tn.esprit.energyshare.monitoring;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.server.ResponseStatusException;
 
 import tn.esprit.energyshare.monitoring.controller.ApiExceptionHandler;
 import tn.esprit.energyshare.monitoring.controller.EnergyAlertController;
@@ -23,20 +26,24 @@ import tn.esprit.energyshare.monitoring.repository.EnergyReadingRepository;
 import tn.esprit.energyshare.monitoring.service.EnergyReadingService;
 import tn.esprit.energyshare.monitoring.service.EnergyBalanceService;
 import tn.esprit.energyshare.monitoring.service.EnergyAlertService;
+import tn.esprit.energyshare.monitoring.service.HouseholdAccess;
+import tn.esprit.energyshare.monitoring.service.HouseholdVerificationService;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class EnergyMonitoringCrudTest {
+
+    // ==========================================
+    // MOCKS
+    // ==========================================
 
     private final EnergyReadingRepository readings =
             mock(EnergyReadingRepository.class);
@@ -47,64 +54,93 @@ class EnergyMonitoringCrudTest {
     private final EnergyAlertRepository alerts =
             mock(EnergyAlertRepository.class);
 
-    private final LocalDate date = LocalDate.of(2026, 12, 18);
+    private final HouseholdAccess access =
+            mock(HouseholdAccess.class);
+
+    private final HouseholdVerificationService householdVerificationService =
+            mock(HouseholdVerificationService.class);
+
+    private final LocalDate date =
+            LocalDate.of(2026, 12, 18);
 
     private MockMvc mvc;
+
+    // ==========================================
+    // CONFIGURATION DES SERVICES ET CONTROLLERS
+    // ==========================================
 
     @BeforeEach
     void setUp() {
 
-        EnergyReadingService readingService =
-                new EnergyReadingService(readings);
-
+        // Configuration du service des bilans
         EnergyBalanceService balanceService =
-                new EnergyBalanceService(balances, readings);
+                new EnergyBalanceService(
+                        balances,
+                        readings,
+                        access,
+                        householdVerificationService
+                );
 
+        // Configuration du service des mesures
+        EnergyReadingService readingService =
+                new EnergyReadingService(
+                        readings,
+                        balanceService,
+                        access,
+                        householdVerificationService
+                );
+
+        // Configuration du service des alertes
         EnergyAlertService alertService =
-                new EnergyAlertService(alerts);
+                new EnergyAlertService(
+                        alerts,
+                        access,
+                        householdVerificationService
+                );
 
+        // Configuration des contrôleurs
         mvc = MockMvcBuilders.standaloneSetup(
                         new EnergyReadingCrudController(readingService),
                         new EnergyBalanceController(balanceService),
-                        new EnergyAlertController(alertService))
+                        new EnergyAlertController(alertService)
+                )
                 .setControllerAdvice(new ApiExceptionHandler())
                 .build();
     }
-
-    // =========================
-    // ENERGY READING TESTS
-    // =========================
+    // ==========================================
+    // TEST 1 - ENERGY READING CRUD
+    // ==========================================
 
     @Test
     void readingCrudUsesTheApiAndRejectsDuplicateHouseholdDates()
             throws Exception {
 
         EnergyReading reading = withId(
-                new EnergyReading("hh-test", date, 20.0, 12.0),
+                new EnergyReading("1", date, 20.0, 12.0),
                 1L
         );
 
         when(readings.existsByHouseholdIdAndReadingDate(
-                "hh-test", date))
+                "1", date))
                 .thenReturn(false, true);
 
         when(readings.existsByHouseholdIdAndReadingDateAndIdNot(
-                "hh-test", date, 1L))
+                "1", date, 1L))
                 .thenReturn(false);
 
         when(readings.save(any(EnergyReading.class)))
                 .thenAnswer(invocation -> {
-                    EnergyReading reading1 = invocation.getArgument(0);
-                    ReflectionTestUtils.setField(reading, "id", 1L);
-                    return reading;
+                    EnergyReading saved = invocation.getArgument(0);
+                    return withId(saved, 1L);
                 });
 
         when(readings.findById(1L))
                 .thenReturn(Optional.of(reading));
 
-        when(readings.findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                "hh-test", date, date))
-                .thenReturn(List.of(reading));
+        when(readings
+                .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
+                        "1", date, date
+                )).thenReturn(List.of(reading));
 
         // CREATE
         mvc.perform(post("/api/energy/readings")
@@ -113,7 +149,12 @@ class EnergyMonitoringCrudTest {
                 .andExpect(status().isCreated())
                 .andExpect(header().string(
                         "Location", "/api/energy/readings/1"))
-                .andExpect(jsonPath("$.householdId").value("hh-test"));
+                .andExpect(jsonPath("$.householdId").value("1"))
+                .andExpect(jsonPath("$.productionKwh").value(20.0))
+                .andExpect(jsonPath("$.consumptionKwh").value(12.0));
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
 
         // GET BY ID
         mvc.perform(get("/api/energy/readings/1"))
@@ -121,8 +162,7 @@ class EnergyMonitoringCrudTest {
                 .andExpect(jsonPath("$.productionKwh").value(20.0));
 
         // GET BY HOUSEHOLD AND PERIOD
-        mvc.perform(get(
-                        "/api/energy/readings/household/hh-test")
+        mvc.perform(get("/api/energy/households/1/readings")
                         .param("from", date.toString())
                         .param("to", date.toString()))
                 .andExpect(status().isOk())
@@ -135,6 +175,9 @@ class EnergyMonitoringCrudTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.productionKwh").value(10.0))
                 .andExpect(jsonPath("$.consumptionKwh").value(15.0));
+
+        verify(householdVerificationService, times(2))
+                .verifyHouseholdExists("1");
 
         // DUPLICATE READING
         mvc.perform(post("/api/energy/readings")
@@ -149,43 +192,49 @@ class EnergyMonitoringCrudTest {
         verify(readings).delete(reading);
     }
 
-    // =========================
-    // ENERGY BALANCE TESTS
-    // =========================
+    // ==========================================
+    // TEST 2 - ENERGY BALANCE CRUD
+    // ==========================================
 
     @Test
     void balanceCrudCalculatesTotalsAndReturnsNotFoundForMissingBalance()
             throws Exception {
 
         EnergyReading reading =
-                new EnergyReading("hh-test", date, 20.0, 12.0);
+                new EnergyReading("1", date, 20.0, 12.0);
 
-        when(readings.findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                "hh-test", date, date))
-                .thenReturn(List.of(reading));
+        when(readings
+                .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
+                        "1", date, date
+                )).thenReturn(List.of(reading));
 
         EnergyBalance balance = withId(
                 new EnergyBalance(
-                        "hh-test", date, date,
-                        20.0, 12.0, 8.0),
+                        "1",
+                        date,
+                        date,
+                        20.0,
+                        12.0,
+                        8.0
+                ),
                 2L
         );
 
-        when(balances.findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                "hh-test", date, date))
-                .thenReturn(Optional.empty());
+        when(balances
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "1", date, date
+                )).thenReturn(Optional.empty());
 
         when(balances.save(any(EnergyBalance.class)))
                 .thenAnswer(invocation -> {
                     EnergyBalance saved = invocation.getArgument(0);
-                    ReflectionTestUtils.setField(saved, "id", 2L);
-                    return saved;
+                    return withId(saved, 2L);
                 });
 
         when(balances.findById(2L))
                 .thenReturn(Optional.of(balance));
 
-        when(balances.findByHouseholdIdOrderByPeriodStartAsc("hh-test"))
+        when(balances.findByHouseholdIdOrderByPeriodStartAsc("1"))
                 .thenReturn(List.of(balance));
 
         // CREATE BALANCE
@@ -195,8 +244,13 @@ class EnergyMonitoringCrudTest {
                 .andExpect(status().isCreated())
                 .andExpect(header().string(
                         "Location", "/api/energy/balances/2"))
+                .andExpect(jsonPath("$.householdId").value("1"))
                 .andExpect(jsonPath("$.totalProductionKwh").value(20.0))
+                .andExpect(jsonPath("$.totalConsumptionKwh").value(12.0))
                 .andExpect(jsonPath("$.surplusKwh").value(8.0));
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
 
         // GET BALANCE BY ID
         mvc.perform(get("/api/energy/balances/2"))
@@ -204,7 +258,7 @@ class EnergyMonitoringCrudTest {
                 .andExpect(jsonPath("$.id").value(2));
 
         // GET BALANCES BY HOUSEHOLD
-        mvc.perform(get("/api/energy/households/hh-test/balances"))
+        mvc.perform(get("/api/energy/households/1/balances"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(2));
 
@@ -214,6 +268,9 @@ class EnergyMonitoringCrudTest {
                         .content(balanceBody()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.surplusKwh").value(8.0));
+
+        verify(householdVerificationService, times(2))
+                .verifyHouseholdExists("1");
 
         // DELETE BALANCE
         mvc.perform(delete("/api/energy/balances/2"))
@@ -229,9 +286,9 @@ class EnergyMonitoringCrudTest {
                 .andExpect(status().isNotFound());
     }
 
-    // =========================
-    // ENERGY ALERT TESTS
-    // =========================
+    // ==========================================
+    // TEST 3 - ENERGY ALERT CRUD
+    // ==========================================
 
     @Test
     void alertCrudSupportsStatusUpdatesAndFiltering()
@@ -239,31 +296,31 @@ class EnergyMonitoringCrudTest {
 
         EnergyAlert alert = withId(
                 new EnergyAlert(
-                        "hh-test",
+                        "1",
                         "HIGH_CONSUMPTION",
                         "High use",
                         "WARNING",
-                        "UNREAD"),
+                        "UNREAD"
+                ),
                 3L
         );
 
         when(alerts.save(any(EnergyAlert.class)))
                 .thenAnswer(invocation -> {
-                    EnergyAlert alert1 = invocation.getArgument(0);
-                    ReflectionTestUtils.setField(alert, "id", 3L);
-                    return alert;
+                    EnergyAlert saved = invocation.getArgument(0);
+                    return withId(saved, 3L);
                 });
 
         when(alerts.findById(3L))
                 .thenReturn(Optional.of(alert));
 
         when(alerts.findByHouseholdIdAndStatusOrderByCreatedAtDesc(
-                "hh-test", "UNREAD"))
+                "1", "UNREAD"))
                 .thenReturn(List.of(alert));
 
         String alertBody = """
                 {
-                  "householdId": "hh-test",
+                  "householdId": "1",
                   "alertType": "HIGH_CONSUMPTION",
                   "message": "High use",
                   "severity": "WARNING"
@@ -286,7 +343,7 @@ class EnergyMonitoringCrudTest {
                         .value("HIGH_CONSUMPTION"));
 
         // FILTER ALERTS BY STATUS
-        mvc.perform(get("/api/energy/households/hh-test/alerts")
+        mvc.perform(get("/api/energy/households/1/alerts")
                         .param("status", "UNREAD"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(3));
@@ -296,7 +353,7 @@ class EnergyMonitoringCrudTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "householdId": "hh-test",
+                                  "householdId": "1",
                                   "alertType": "HIGH_CONSUMPTION",
                                   "message": "Updated message",
                                   "severity": "CRITICAL",
@@ -323,14 +380,227 @@ class EnergyMonitoringCrudTest {
         verify(alerts).delete(alert);
     }
 
-    // =========================
-    // JSON REQUEST BODIES
-    // =========================
+    // ==========================================
+    // TEST 4 - READING AVEC FOYER INEXISTANT
+    // ==========================================
 
-    private String readingBody(double production, double consumption) {
+    @Test
+    void createReadingWithNonExistingHousehold()
+            throws Exception {
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Household not found: 999999"
+        )).when(householdVerificationService)
+                .verifyHouseholdExists("999999");
+
+        mvc.perform(post("/api/energy/readings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "householdId": "999999",
+                                  "readingDate": "2026-12-18",
+                                  "productionKwh": 20.0,
+                                  "consumptionKwh": 8.0
+                                }
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message")
+                        .value("Household not found: 999999"));
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("999999");
+
+        verify(readings, never())
+                .save(any(EnergyReading.class));
+
+        verify(balances, never())
+                .save(any(EnergyBalance.class));
+    }
+
+    // ==========================================
+    // TEST 5 - BALANCE AVEC FOYER INEXISTANT
+    // ==========================================
+
+    @Test
+    void createBalanceWithNonExistingHousehold()
+            throws Exception {
+
+        when(balances
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "999999", date, date
+                )).thenReturn(Optional.empty());
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Household not found: 999999"
+        )).when(householdVerificationService)
+                .verifyHouseholdExists("999999");
+
+        mvc.perform(post("/api/energy/balances")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "householdId": "999999",
+                                  "periodStart": "2026-12-18",
+                                  "periodEnd": "2026-12-18"
+                                }
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message")
+                        .value("Household not found: 999999"));
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("999999");
+
+        verifyNoInteractions(readings);
+
+        verify(balances, never())
+                .save(any(EnergyBalance.class));
+    }
+
+    // ==========================================
+    // TEST 6 - HOUSEHOLD SERVICE INDISPONIBLE
+    // ==========================================
+
+    @Test
+    void createBalanceWhenHouseholdServiceUnavailable()
+            throws Exception {
+
+        when(balances
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "1", date, date
+                )).thenReturn(Optional.empty());
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Household Service unavailable"
+        )).when(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        mvc.perform(post("/api/energy/balances")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(balanceBody()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message")
+                        .value("Household Service unavailable"));
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        verifyNoInteractions(readings);
+
+        verify(balances, never())
+                .save(any(EnergyBalance.class));
+    }
+
+    // ==========================================
+    // TEST 7 - READING HOUSEHOLD INDISPONIBLE
+    // ==========================================
+
+    @Test
+    void createReadingWhenHouseholdServiceUnavailable()
+            throws Exception {
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Household Service unavailable"
+        )).when(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        mvc.perform(post("/api/energy/readings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(readingBody(20, 8)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message")
+                        .value("Household Service unavailable"));
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        verify(readings, never())
+                .save(any(EnergyReading.class));
+
+        verify(balances, never())
+                .save(any(EnergyBalance.class));
+    }
+
+    // ==========================================
+    // TEST 8 - BILAN SANS MESURE ENERGETIQUE
+    // ==========================================
+
+    @Test
+    void createBalanceWithoutReadings()
+            throws Exception {
+
+        when(balances
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "1", date, date
+                )).thenReturn(Optional.empty());
+
+        when(readings
+                .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
+                        "1", date, date
+                )).thenReturn(List.of());
+
+        mvc.perform(post("/api/energy/balances")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(balanceBody()))
+                .andExpect(status().is(422));
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        verify(balances, never())
+                .save(any(EnergyBalance.class));
+    }
+
+    // ==========================================
+    // TEST 9 - BILAN DEJA EXISTANT
+    // ==========================================
+
+    @Test
+    void createDuplicateBalance()
+            throws Exception {
+
+        EnergyBalance existing =
+                withId(new EnergyBalance(
+                        "1",
+                        date,
+                        date,
+                        20.0,
+                        12.0,
+                        8.0
+                ), 2L);
+
+        when(balances
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "1", date, date
+                )).thenReturn(Optional.of(existing));
+
+        mvc.perform(post("/api/energy/balances")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(balanceBody()))
+                .andExpect(status().isConflict());
+
+        verifyNoInteractions(householdVerificationService);
+        verifyNoInteractions(readings);
+
+        verify(balances, never())
+                .save(any(EnergyBalance.class));
+    }
+
+    // ==========================================
+    // JSON REQUEST BODIES
+    // ==========================================
+
+    private String readingBody(
+            double production,
+            double consumption) {
+
         return """
                 {
-                  "householdId": "hh-test",
+                  "householdId": "1",
                   "readingDate": "%s",
                   "productionKwh": %s,
                   "consumptionKwh": %s
@@ -339,9 +609,10 @@ class EnergyMonitoringCrudTest {
     }
 
     private String balanceBody() {
+
         return """
                 {
-                  "householdId": "hh-test",
+                  "householdId": "1",
                   "periodStart": "%s",
                   "periodEnd": "%s"
                 }
@@ -349,7 +620,9 @@ class EnergyMonitoringCrudTest {
     }
 
     private static <T> T withId(T entity, long id) {
+
         ReflectionTestUtils.setField(entity, "id", id);
+
         return entity;
     }
 }

@@ -60,6 +60,16 @@ public class EnergyBalanceController {
         return service.listBalances(householdId);
     }
 
+    public record DeclaredSurplus(String householdId, LocalDate periodStart, LocalDate periodEnd,
+                                  double surplusKwh, String basis) {}
+
+    @GetMapping("/households/{householdId}/surplus")
+    public DeclaredSurplus surplus(@PathVariable String householdId,
+                                   @RequestParam LocalDate from, @RequestParam LocalDate to) {
+        return new DeclaredSurplus(householdId.trim(), from, to,
+                service.declaredSurplus(householdId, from, to), "MANUAL_DECLARATION");
+    }
+
     @GetMapping("/households/{householdId}/balance")
     public EnergyBalance getForPeriod(
             @PathVariable String householdId,

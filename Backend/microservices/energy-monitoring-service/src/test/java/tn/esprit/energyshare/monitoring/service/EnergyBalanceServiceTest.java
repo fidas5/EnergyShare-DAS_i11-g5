@@ -2,9 +2,12 @@ package tn.esprit.energyshare.monitoring.service;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import tn.esprit.energyshare.monitoring.dto.EnergyBalanceRequest;
@@ -30,14 +33,24 @@ class EnergyBalanceServiceTest {
     @Mock
     private EnergyReadingRepository readingRepository;
 
+    @Mock
+    private HouseholdAccess access;
+
+    @Mock
+    private HouseholdVerificationService householdVerificationService;
+
     @InjectMocks
     private EnergyBalanceService service;
 
     private final LocalDate date = LocalDate.of(2026, 12, 18);
 
+    // ==========================================
+    // PREPARATION DES DONNEES
+    // ==========================================
+
     private EnergyBalanceRequest createRequest() {
         return new EnergyBalanceRequest(
-                "HOUSE-001",
+                "1",
                 date,
                 date
         );
@@ -46,17 +59,14 @@ class EnergyBalanceServiceTest {
     private List<EnergyReading> createReadings() {
         return List.of(
                 new EnergyReading(
-                        "HOUSE-001", date, 15.5, 10.2
-                ),
-                new EnergyReading(
-                        "HOUSE-001", date, 10.0, 5.0
+                        "1", date, 25.5, 15.2
                 )
         );
     }
 
     private EnergyBalance createBalance() {
         return new EnergyBalance(
-                "HOUSE-001",
+                "1",
                 date,
                 date,
                 25.5,
@@ -65,19 +75,23 @@ class EnergyBalanceServiceTest {
         );
     }
 
-    // 1. CREATE : création réussie
+    // ==========================================
+    // TEST 1 - Création réussie
+    // ==========================================
+
     @Test
     void testCreateBalanceSuccess() {
+
         EnergyBalanceRequest request = createRequest();
 
         when(balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(Optional.empty());
 
         when(readingRepository
                 .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(createReadings());
 
         when(balanceRepository.save(any(EnergyBalance.class)))
@@ -86,75 +100,123 @@ class EnergyBalanceServiceTest {
         EnergyBalance result = service.createBalance(request);
 
         assertNotNull(result);
-        assertEquals("HOUSE-001", result.getHouseholdId());
+        assertEquals("1", result.getHouseholdId());
         assertEquals(25.5, result.getTotalProductionKwh(), 0.001);
         assertEquals(15.2, result.getTotalConsumptionKwh(), 0.001);
         assertEquals(10.3, result.getSurplusKwh(), 0.001);
 
-        verify(balanceRepository).save(any(EnergyBalance.class));
+        verify(access).check("1");
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        verify(balanceRepository)
+                .save(any(EnergyBalance.class));
     }
 
-    // 2. CREATE : bilan déjà existant
+    // ==========================================
+    // TEST 2 - Bilan déjà existant
+    // ==========================================
+
     @Test
     void testCreateBalanceAlreadyExists() {
+
         EnergyBalanceRequest request = createRequest();
 
         when(balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(Optional.of(createBalance()));
 
-        assertThrows(
-                ResponseStatusException.class,
-                () -> service.createBalance(request)
+        ResponseStatusException exception =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.createBalance(request)
+                );
+
+        assertEquals(
+                HttpStatus.CONFLICT,
+                exception.getStatusCode()
         );
 
-        verify(balanceRepository, never()).save(any(EnergyBalance.class));
+        verify(balanceRepository, never())
+                .save(any(EnergyBalance.class));
+
+        verifyNoInteractions(householdVerificationService);
+        verifyNoInteractions(readingRepository);
     }
 
-    // 3. CREATE : aucune mesure disponible
+    // ==========================================
+    // TEST 3 - Aucune mesure disponible
+    // ==========================================
+
     @Test
     void testCreateBalanceWithoutReadings() {
+
         EnergyBalanceRequest request = createRequest();
 
         when(balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(Optional.empty());
 
         when(readingRepository
                 .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(List.of());
 
-        assertThrows(
-                ResponseStatusException.class,
-                () -> service.createBalance(request)
-        );
+        ResponseStatusException exception =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.createBalance(request)
+                );
 
-        verify(balanceRepository, never()).save(any(EnergyBalance.class));
+        assertEquals(422, exception.getStatusCode().value());
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        verify(balanceRepository, never())
+                .save(any(EnergyBalance.class));
     }
 
-    // 4. CREATE : période invalide
+    // ==========================================
+    // TEST 4 - Période invalide
+    // ==========================================
+
     @Test
     void testCreateBalanceInvalidPeriod() {
-        EnergyBalanceRequest request = new EnergyBalanceRequest(
-                "HOUSE-001",
-                date.plusDays(1),
-                date
+
+        EnergyBalanceRequest request =
+                new EnergyBalanceRequest(
+                        "1",
+                        date.plusDays(1),
+                        date
+                );
+
+        ResponseStatusException exception =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.createBalance(request)
+                );
+
+        assertEquals(
+                HttpStatus.BAD_REQUEST,
+                exception.getStatusCode()
         );
 
-        assertThrows(
-                ResponseStatusException.class,
-                () -> service.createBalance(request)
-        );
-
-        verify(balanceRepository, never()).save(any(EnergyBalance.class));
+        verifyNoInteractions(householdVerificationService);
+        verifyNoInteractions(balanceRepository);
+        verifyNoInteractions(readingRepository);
     }
 
-    // 5. READ : récupérer un bilan par ID
+    // ==========================================
+    // TEST 5 - Récupérer un bilan par ID
+    // ==========================================
+
     @Test
     void testGetBalanceSuccess() {
+
         EnergyBalance balance = createBalance();
 
         when(balanceRepository.findById(1L))
@@ -163,122 +225,175 @@ class EnergyBalanceServiceTest {
         EnergyBalance result = service.getBalance(1L);
 
         assertNotNull(result);
-        assertEquals("HOUSE-001", result.getHouseholdId());
+        assertEquals("1", result.getHouseholdId());
 
         verify(balanceRepository).findById(1L);
+        verify(access).check("1");
+
+        verifyNoInteractions(householdVerificationService);
     }
 
-    // 6. READ : bilan introuvable
+    // ==========================================
+    // TEST 6 - Bilan introuvable
+    // ==========================================
+
     @Test
     void testGetBalanceNotFound() {
+
         when(balanceRepository.findById(99L))
                 .thenReturn(Optional.empty());
 
-        assertThrows(
-                ResponseStatusException.class,
-                () -> service.getBalance(99L)
+        ResponseStatusException exception =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.getBalance(99L)
+                );
+
+        assertEquals(
+                HttpStatus.NOT_FOUND,
+                exception.getStatusCode()
         );
+
+        verify(balanceRepository).findById(99L);
+
+        verifyNoInteractions(householdVerificationService);
     }
 
-    // 7. READ : récupérer les bilans d'un foyer
+    // ==========================================
+    // TEST 7 - Récupérer les bilans d'un foyer
+    // ==========================================
+
     @Test
     void testListBalancesSuccess() {
+
         when(balanceRepository
-                .findByHouseholdIdOrderByPeriodStartAsc("HOUSE-001"))
+                .findByHouseholdIdOrderByPeriodStartAsc("1"))
                 .thenReturn(List.of(createBalance()));
 
         List<EnergyBalance> result =
-                service.listBalances("HOUSE-001");
+                service.listBalances("1");
 
         assertEquals(1, result.size());
-        assertEquals("HOUSE-001", result.get(0).getHouseholdId());
+        assertEquals("1", result.get(0).getHouseholdId());
+
+        verify(access).check("1");
 
         verify(balanceRepository)
-                .findByHouseholdIdOrderByPeriodStartAsc("HOUSE-001");
+                .findByHouseholdIdOrderByPeriodStartAsc("1");
+
+        verifyNoInteractions(householdVerificationService);
     }
 
-    // 8. READ : rechercher un bilan pour une période
+    // ==========================================
+    // TEST 8 - Rechercher un bilan par période
+    // ==========================================
+
     @Test
     void testGetBalanceForPeriodSuccess() {
+
         EnergyBalance balance = createBalance();
 
         when(balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(Optional.of(balance));
 
         EnergyBalance result =
-                service.getBalanceForPeriod("HOUSE-001", date, date);
+                service.getBalanceForPeriod("1", date, date);
 
         assertNotNull(result);
-        assertEquals(25.5, result.getTotalProductionKwh(), 0.001);
 
-        verify(readingRepository, never())
-                .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                        any(), any(), any()
-                );
+        assertEquals(
+                25.5,
+                result.getTotalProductionKwh(),
+                0.001
+        );
+
+        verifyNoInteractions(readingRepository);
+        verifyNoInteractions(householdVerificationService);
     }
 
-    // 9. READ : calculer un bilan sans l'enregistrer
+    // ==========================================
+    // TEST 9 - Calculer un bilan sans sauvegarde
+    // ==========================================
+
     @Test
     void testGetBalanceForPeriodCalculateIfNotExists() {
+
         when(balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(Optional.empty());
 
         when(readingRepository
                 .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(createReadings());
 
         EnergyBalance result =
-                service.getBalanceForPeriod("HOUSE-001", date, date);
+                service.getBalanceForPeriod("1", date, date);
 
         assertNotNull(result);
         assertEquals(25.5, result.getTotalProductionKwh(), 0.001);
         assertEquals(15.2, result.getTotalConsumptionKwh(), 0.001);
         assertEquals(10.3, result.getSurplusKwh(), 0.001);
 
-        verify(balanceRepository, never()).save(any(EnergyBalance.class));
+        verify(balanceRepository, never())
+                .save(any(EnergyBalance.class));
+
+        verifyNoInteractions(householdVerificationService);
     }
 
-    // 10. UPDATE : modifier un bilan
+    // ==========================================
+    // TEST 10 - Modifier un bilan
+    // ==========================================
+
     @Test
     void testUpdateBalanceSuccess() {
+
         EnergyBalance existing = createBalance();
-        EnergyBalanceRequest request = new EnergyBalanceRequest(
-                "HOUSE-001", date, date
-        );
+
+        EnergyBalanceRequest request = createRequest();
 
         when(balanceRepository.findById(1L))
                 .thenReturn(Optional.of(existing));
 
         when(balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(Optional.of(existing));
 
         when(readingRepository
                 .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                        "HOUSE-001", date, date
-                )).thenReturn(createReadings());
+                        "1", date, date
+                )).thenReturn(List.of(
+                new EnergyReading("1", date, 30.0, 12.0)
+        ));
 
         when(balanceRepository.save(any(EnergyBalance.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        EnergyBalance result = service.updateBalance(1L, request);
+        EnergyBalance result =
+                service.updateBalance(1L, request);
 
-        assertEquals(25.5, result.getTotalProductionKwh(), 0.001);
-        assertEquals(15.2, result.getTotalConsumptionKwh(), 0.001);
-        assertEquals(10.3, result.getSurplusKwh(), 0.001);
+        assertNotNull(result);
+        assertEquals(30.0, result.getTotalProductionKwh(), 0.001);
+        assertEquals(12.0, result.getTotalConsumptionKwh(), 0.001);
+        assertEquals(18.0, result.getSurplusKwh(), 0.001);
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
 
         verify(balanceRepository).save(existing);
     }
 
-    // 11. DELETE : supprimer un bilan
+    // ==========================================
+    // TEST 11 - Supprimer un bilan
+    // ==========================================
+
     @Test
     void testDeleteBalanceSuccess() {
+
         EnergyBalance balance = createBalance();
 
         when(balanceRepository.findById(1L))
@@ -286,28 +401,36 @@ class EnergyBalanceServiceTest {
 
         service.deleteBalance(1L);
 
+        verify(access).check("1");
+
         verify(balanceRepository).delete(balance);
+
+        verifyNoInteractions(householdVerificationService);
     }
 
-    // 12. LOGIQUE MÉTIER : surplus égal à zéro
+    // ==========================================
+    // TEST 12 - Surplus égal à zéro
+    // ==========================================
+
     @Test
     void testCreateBalanceWithoutSurplus() {
+
         EnergyBalanceRequest request = createRequest();
 
         List<EnergyReading> readings = List.of(
                 new EnergyReading(
-                        "HOUSE-001", date, 5.0, 12.0
+                        "1", date, 5.0, 12.0
                 )
         );
 
         when(balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(Optional.empty());
 
         when(readingRepository
                 .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                        "HOUSE-001", date, date
+                        "1", date, date
                 )).thenReturn(readings);
 
         when(balanceRepository.save(any(EnergyBalance.class)))
@@ -318,5 +441,196 @@ class EnergyBalanceServiceTest {
         assertEquals(5.0, result.getTotalProductionKwh(), 0.001);
         assertEquals(12.0, result.getTotalConsumptionKwh(), 0.001);
         assertEquals(0.0, result.getSurplusKwh(), 0.001);
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
+    }
+
+    // ==========================================
+    // TEST 13 - Création avec un foyer inexistant
+    // ==========================================
+
+    @Test
+    void testCreateBalanceWithNonExistingHousehold() {
+
+        EnergyBalanceRequest request =
+                new EnergyBalanceRequest(
+                        "999999",
+                        date,
+                        date
+                );
+
+        when(balanceRepository
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "999999", date, date
+                )).thenReturn(Optional.empty());
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Household not found: 999999"
+        )).when(householdVerificationService)
+                .verifyHouseholdExists("999999");
+
+        ResponseStatusException exception =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.createBalance(request)
+                );
+
+        assertEquals(
+                HttpStatus.NOT_FOUND,
+                exception.getStatusCode()
+        );
+
+        assertEquals(
+                "Household not found: 999999",
+                exception.getReason()
+        );
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("999999");
+
+        verifyNoInteractions(readingRepository);
+
+        verify(balanceRepository, never())
+                .save(any(EnergyBalance.class));
+    }
+
+    // ==========================================
+    // TEST 14 - Modification avec foyer inexistant
+    // ==========================================
+
+    @Test
+    void testUpdateBalanceWithNonExistingHousehold() {
+
+        EnergyBalance existing = createBalance();
+
+        EnergyBalanceRequest request =
+                new EnergyBalanceRequest(
+                        "999999",
+                        date,
+                        date
+                );
+
+        when(balanceRepository.findById(1L))
+                .thenReturn(Optional.of(existing));
+
+        when(balanceRepository
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "999999", date, date
+                )).thenReturn(Optional.empty());
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Household not found: 999999"
+        )).when(householdVerificationService)
+                .verifyHouseholdExists("999999");
+
+        ResponseStatusException exception =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.updateBalance(1L, request)
+                );
+
+        assertEquals(
+                HttpStatus.NOT_FOUND,
+                exception.getStatusCode()
+        );
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("999999");
+
+        verifyNoInteractions(readingRepository);
+
+        verify(balanceRepository, never())
+                .save(any(EnergyBalance.class));
+
+        // Le bilan initial doit rester inchangé
+        assertEquals("1", existing.getHouseholdId());
+    }
+
+    // ==========================================
+    // TEST 15 - Household Service indisponible
+    // ==========================================
+
+    @Test
+    void testCreateBalanceWhenHouseholdServiceUnavailable() {
+
+        EnergyBalanceRequest request = createRequest();
+
+        when(balanceRepository
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "1", date, date
+                )).thenReturn(Optional.empty());
+
+        doThrow(new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Household Service unavailable"
+        )).when(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        ResponseStatusException exception =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> service.createBalance(request)
+                );
+
+        assertEquals(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                exception.getStatusCode()
+        );
+
+        assertEquals(
+                "Household Service unavailable",
+                exception.getReason()
+        );
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        verifyNoInteractions(readingRepository);
+
+        verify(balanceRepository, never())
+                .save(any(EnergyBalance.class));
+    }
+
+    // ==========================================
+    // TEST 16 - Calcul sur plusieurs journées
+    // ==========================================
+
+    @Test
+    void testCreateBalanceForMultipleDays() {
+
+        LocalDate end = date.plusDays(1);
+
+        EnergyBalanceRequest request =
+                new EnergyBalanceRequest("1", date, end);
+
+        when(balanceRepository
+                .findByHouseholdIdAndPeriodStartAndPeriodEnd(
+                        "1", date, end
+                )).thenReturn(Optional.empty());
+
+        when(readingRepository
+                .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
+                        "1", date, end
+                )).thenReturn(List.of(
+                new EnergyReading("1", date, 15.5, 10.2),
+                new EnergyReading("1", end, 10.0, 5.0)
+        ));
+
+        when(balanceRepository.save(any(EnergyBalance.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        EnergyBalance result = service.createBalance(request);
+
+        assertEquals(25.5, result.getTotalProductionKwh(), 0.001);
+        assertEquals(15.2, result.getTotalConsumptionKwh(), 0.001);
+        assertEquals(10.3, result.getSurplusKwh(), 0.001);
+
+        verify(householdVerificationService)
+                .verifyHouseholdExists("1");
+
+        verify(balanceRepository).save(result);
     }
 }
