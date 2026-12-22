@@ -39,6 +39,18 @@ public class TransactionController {
     private static final int MAX_PAGE_SIZE = 100;
 
     private final TransactionService service;
+    @PostMapping
+    public ResponseEntity<TransactionResponse> create(
+            AuthenticatedUser user,
+            @Valid @RequestBody CreateTransactionRequest request) {
+
+        Transaction created = service.create(request.reservationId(), user);
+
+        URI location = URI.create("/api/transactions/" + created.getId());
+
+        return ResponseEntity.created(location)
+                .body(TransactionResponse.from(created));
+    }
 
 
 
