@@ -14,14 +14,14 @@ ENV TOKENIZERS_PARALLELISM=false
 
 # Keep PyTorch on the CPU build when resolving sentence-transformers.
 RUN python -m pip install --no-cache-dir \
-    torch==2.6.0+cpu \
+    torch==2.15.0+cpu \
     --index-url https://download.pytorch.org/whl/cpu
 
 # Install RAG dependencies
 COPY requirements-docker.txt .
 
 RUN python -m pip install --no-cache-dir \
-    torch==2.6.0+cpu -r requirements-docker.txt \
+    torch==2.15.0+cpu -r requirements-docker.txt \
     && python -m pip check
 
 # Copy Flask application
@@ -41,12 +41,7 @@ COPY --chmod=755 <<'SCRIPT' /usr/local/bin/start-rag
 #!/bin/sh
 set -eu
 python -m flask --app run:app db upgrade
-index_hash=$(find knowledge_base/energyshare -type f -exec sha256sum {} + | sort | sha256sum)
-marker=/app/chroma_db/.energyshare-index
-if [ ! -s /app/chroma_db/chroma.sqlite3 ] || [ "$index_hash" != "$(cat "$marker" 2>/dev/null || true)" ]; then
-    python -m app.rag.load_data
-    echo "$index_hash" > "$marker"
-fi
+python -m app.rag.load_data
 exec python run.py
 SCRIPT
 

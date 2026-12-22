@@ -1,0 +1,619 @@
+{
+  "info": {
+    "name": "EnergyShare | Publier deux offres et tester le RAG",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Exécuter le dossier 01 pour publier deux offres de test, puis le dossier 02 pour les annuler. Une exécution complète fait les deux. Les offres annulées restent dans l’historique. Développement uniquement, avec access_token et household_id du foyer de test disposant de 5 kWh libres aujourd’hui. Terminer le scénario avant de le recommencer."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:5006",
+      "type": "string"
+    },
+    {
+      "key": "marketUrl",
+      "value": "http://127.0.0.1:8083"
+    },
+    {
+      "key": "monitorUrl",
+      "value": "http://127.0.0.1:8082"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 · Publier et consulter",
+      "description": "Lancer les requêtes dans l’ordre. Le premier appel prépare les variables.",
+      "item": [
+        {
+          "name": "01 · Préparer le foyer et vérifier les 5 kWh [200]",
+          "request": {
+            "method": "GET",
+            "url": "{{monitorUrl}}/api/energy/households/{{demoSeller}}/surplus?from={{demoDay}}&to={{demoDay}}",
+            "header": [],
+            "description": "Préparer le foyer et vérifier les 5 kWh. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const v = pm.collectionVariables;",
+                  "[\"demoReady\",\"demoA\",\"demoB\"].forEach(k => v.unset(k));",
+                  "const id = pm.environment.get(\"household_id\");",
+                  "if (!id) { throw new Error(\"household_id requis\"); }",
+                  "const day = new Date().toISOString().slice(0,10);",
+                  "v.set(\"demoSeller\", String(id));",
+                  "v.set(\"demoDay\", day);",
+                  "v.set(\"demoStart\", day + \"T00:00:00\");",
+                  "v.set(\"demoEnd\", day + \"T23:59:59\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Préparer le foyer et vérifier les 5 kWh\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.surplusKwh).to.be.at.least(5);",
+                  "  pm.expect(b.householdId).to.eql(pm.collectionVariables.get(\"demoSeller\"));",
+                  "  pm.collectionVariables.set(\"demoReady\", String(b.householdId));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "02 · Publier 2 kWh à Tunis [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{marketUrl}}/api/offers",
+              "host": [
+                "{{marketUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Publier 2 kWh à Tunis. Statut attendu 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{demoSeller}}\",\n  \"quantityKwh\": 2,\n  \"pricePerKwh\": 0.28,\n  \"zone\": \"Tunis\",\n  \"startTime\": \"{{demoStart}}\",\n  \"endTime\": \"{{demoEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const v=pm.collectionVariables;",
+                  "if (!v.get(\"demoReady\") || v.get(\"demoReady\") !== pm.variables.get(\"demoSeller\") || v.get(\"demoA\")) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Publier 2 kWh à Tunis\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.id).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(b.sellerHouseholdId).to.eql(pm.collectionVariables.get(\"demoSeller\"));",
+                  "  pm.collectionVariables.set(\"demoA\", String(b.id));",
+                  "  pm.expect(b.status).to.eql(\"ACTIVE\");",
+                  "  pm.expect(b.remainingKwh).to.eql(2);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "03 · Publier 3 kWh à Tunis [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{marketUrl}}/api/offers",
+              "host": [
+                "{{marketUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Publier 3 kWh à Tunis. Statut attendu 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{demoSeller}}\",\n  \"quantityKwh\": 3,\n  \"pricePerKwh\": 0.32,\n  \"zone\": \"Tunis\",\n  \"startTime\": \"{{demoStart}}\",\n  \"endTime\": \"{{demoEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const v=pm.collectionVariables;",
+                  "if (!v.get(\"demoReady\") || v.get(\"demoReady\") !== pm.variables.get(\"demoSeller\") || v.get(\"demoB\")) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Publier 3 kWh à Tunis\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.id).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(b.sellerHouseholdId).to.eql(pm.collectionVariables.get(\"demoSeller\"));",
+                  "  pm.collectionVariables.set(\"demoB\", String(b.id));",
+                  "  pm.expect(b.status).to.eql(\"ACTIVE\");",
+                  "  pm.expect(b.remainingKwh).to.eql(3);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "04 · Vérifier les deux offres actives [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{marketUrl}}/api/offers/available?zone=Tunis",
+              "host": [
+                "{{marketUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "Tunis"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Vérifier les deux offres actives. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier les deux offres actives\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  const ids = b.map(o=>o.id);",
+                  "  [\"demoA\",\"demoB\"].forEach(k=>{",
+                  "    const value=pm.collectionVariables.get(k);",
+                  "    pm.expect(value).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(ids).to.include(value);",
+                  "  });",
+                  "  pm.collectionVariables.set(\"demoTotal\", String(b.length));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "05 · Vérifier le total annoncé par le RAG [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Vérifier le total annoncé par le RAG. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Offres disponibles à Tunis ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier le total annoncé par le RAG\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.sources).to.eql([\"Marketplace GET /api/offers/available\"]);",
+                  "  pm.expect(b.answer.split(\"\\n\")[0]).to.eql(\"Offres disponibles (Tunis) : \" + pm.collectionVariables.get(\"demoTotal\"));",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragDemoChat\", String(b.conversation_id));",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "06 · Supprimer la conversation de test [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragDemoChat}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragDemoChat}}"
+              ]
+            },
+            "header": [],
+            "description": "Supprimer la conversation de test. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragDemoChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Supprimer la conversation de test\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.collectionVariables.unset(\"ragDemoChat\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 · Annuler et vérifier",
+      "description": "Utiliser après le dossier 01. Les deux offres restent dans l’historique avec le statut CANCELLED.",
+      "item": [
+        {
+          "name": "07 · Annuler uniquement demoA [204]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{marketUrl}}/api/offers/{{demoA}}",
+              "host": [
+                "{{marketUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{demoA}}"
+              ]
+            },
+            "header": [],
+            "description": "Annuler uniquement demoA. Statut attendu 204."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key=\"demoA\";",
+                  "const value=pm.collectionVariables.get(key);",
+                  "if (!value || value !== pm.variables.get(key) || !/^[a-f0-9]{24}$/i.test(value)) {pm.execution.skipRequest();}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"Annuler uniquement demoA\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "  pm.expect(pm.response.text()).to.equal(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "08 · Annuler uniquement demoB [204]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{marketUrl}}/api/offers/{{demoB}}",
+              "host": [
+                "{{marketUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "{{demoB}}"
+              ]
+            },
+            "header": [],
+            "description": "Annuler uniquement demoB. Statut attendu 204."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const key=\"demoB\";",
+                  "const value=pm.collectionVariables.get(key);",
+                  "if (!value || value !== pm.variables.get(key) || !/^[a-f0-9]{24}$/i.test(value)) {pm.execution.skipRequest();}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"Annuler uniquement demoB\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "  pm.expect(pm.response.text()).to.equal(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "09 · Vérifier le retrait des deux offres [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{marketUrl}}/api/offers/available?zone=Tunis",
+              "host": [
+                "{{marketUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "Tunis"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Vérifier le retrait des deux offres. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier le retrait des deux offres\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  const ids = b.map(o=>o.id);",
+                  "  [\"demoA\",\"demoB\"].forEach(k=>{",
+                  "    const value=pm.collectionVariables.get(k);",
+                  "    pm.expect(value).to.be.a(\"string\").and.not.empty;",
+                  "    pm.expect(ids).not.to.include(value);",
+                  "  });",
+                  "  pm.collectionVariables.set(\"demoTotal\", String(b.length));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "10 · Vérifier le total annoncé par le RAG [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Vérifier le total annoncé par le RAG. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Offres disponibles à Tunis ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier le total annoncé par le RAG\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.sources).to.eql([\"Marketplace GET /api/offers/available\"]);",
+                  "  pm.expect(b.answer.split(\"\\n\")[0]).to.eql(\"Offres disponibles (Tunis) : \" + pm.collectionVariables.get(\"demoTotal\"));",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragDemoChat\", String(b.conversation_id));",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "11 · Supprimer la conversation de test [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragDemoChat}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragDemoChat}}"
+              ]
+            },
+            "header": [],
+            "description": "Supprimer la conversation de test. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragDemoChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Supprimer la conversation de test\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.collectionVariables.unset(\"ragDemoChat\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ]
+}

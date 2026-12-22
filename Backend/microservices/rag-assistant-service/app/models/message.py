@@ -30,6 +30,10 @@ class Message(db.Model):
         nullable=False
     )
 
+    lang = db.Column(db.String(2))
+    sources = db.Column(db.JSON)
+    chunks_retrieved = db.Column(db.Integer)
+
     created_at = db.Column(
         db.DateTime,
         nullable=False,

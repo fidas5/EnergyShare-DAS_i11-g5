@@ -1,27 +1,12 @@
+<!-- en fr ar -->
+Producers publish offers with a positive energy quantity in kWh, a positive price per kWh, a zone and an availability period ending in the future.
+Pour publier une offre, le producteur indique une quantité positive en kWh, un prix positif par kWh, une zone et une période de disponibilité dont la fin est à venir.
+لنشر عرض، يحدد المنتج كمية موجبة بالكيلوواط ساعة وسعرًا موجبًا لكل كيلوواط ساعة ومنطقة وفترة توفر تنتهي في المستقبل.
 
-# EnergyShare Energy Marketplace
+The Energy Monitoring Service checks declared surplus for the Marketplace through a synchronous OpenFeign call.
+Marketplace vérifie le surplus déclaré auprès du service Energy Monitoring par un appel synchrone OpenFeign.
+تتحقق السوق من الفائض المصرح به لدى خدمة Energy Monitoring عبر اتصال OpenFeign متزامن.
 
-The Energy Marketplace Service is responsible
-for publishing solar energy surplus offers
-and managing consumer requests.
-
-Producers publish offers containing the available
-energy quantity in kWh, price per kWh, location
-zone, and availability period.
-
-Consumers can browse available offers and
-request an energy reservation.
-
-The marketplace validates available surplus
-through the Energy Monitoring Service using
-synchronous OpenFeign communication.
-
-When a reservation is created, the Marketplace
-Service can publish a RabbitMQ event for the
-Energy Transaction Service.
-
-Transactions and payments are simulated in
-the EnergyShare prototype.
-
-The marketplace uses Spring Boot and MongoDB.
-    
+The energy marketplace uses Spring Boot and MongoDB. An available offer must be active, unexpired and have energy remaining.
+La marketplace utilise Spring Boot et MongoDB. Une offre disponible doit être active, non expirée et avoir une quantité restante positive.
+تستخدم السوق Spring Boot وMongoDB. يجب أن يكون العرض المتاح نشطًا وغير منتهٍ وله كمية متبقية موجبة.

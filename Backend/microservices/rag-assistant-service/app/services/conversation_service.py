@@ -23,20 +23,31 @@ def create_conversation(owner_user_id, title="New conversation"):
 # READ
 # -----------------------------
 
-def get_conversation(conversation_id, owner_user_id):
-    return db.session.execute(
-        db.select(Conversation).where(
-            Conversation.id == conversation_id,
-            Conversation.owner_user_id == owner_user_id,
-        )
-    ).scalar_one_or_none()
+def owner_filter(owner_user_id):
+    column = Conversation.owner_user_id
+    match = column == owner_user_id
+    # Keep the indexed lookup, then enforce exact identity on MySQL's
+    # case- and accent-insensitive default collation.
+    if db.session.get_bind().dialect.name == "mysql":
+        return match & (db.cast(column, db.LargeBinary) == owner_user_id.encode("utf-8"))
+    return match
+
+
+def get_conversation(conversation_id, owner_user_id, *, lock=False):
+    statement = db.select(Conversation).where(
+        Conversation.id == conversation_id,
+        owner_filter(owner_user_id),
+    )
+    if lock:
+        statement = statement.with_for_update()
+    return db.session.execute(statement).scalar_one_or_none()
 
 
 def list_conversations(owner_user_id, page=1, limit=10):
     statement = (
         db.select(Conversation)
-        .where(Conversation.owner_user_id == owner_user_id)
-        .order_by(Conversation.created_at.desc(),
+        .where(owner_filter(owner_user_id))
+        .order_by(Conversation.updated_at.desc(),
                   Conversation.id.desc())
     )
 
@@ -52,11 +63,9 @@ def list_conversations(owner_user_id, page=1, limit=10):
 def get_history(conversation_id, limit=10):
     """Load latest messages in chronological order."""
 
+    statement = db.select(Message).where(Message.conversation_id == conversation_id)
     messages = db.session.execute(
-        db.select(Message)
-        .where(Message.conversation_id == conversation_id)
-        .order_by(Message.id.desc())
-        .limit(limit)
+        statement.order_by(Message.id.desc()).limit(limit)
     ).scalars().all()
 
     return list(reversed(messages))
@@ -82,6 +91,9 @@ def format_history(messages):
     lines = []
 
     for message in messages:
+        # Keep private readings and live inventory out of subsequent model prompts.
+        if any(source.startswith(("Monitoring GET ", "Marketplace GET ")) for source in message.sources or []):
+            continue
         role = "User" if message.role == "user" else "Assistant"
         lines.append(f"{role}: {message.content}")
 
@@ -94,6 +106,7 @@ def format_history(messages):
 
 def rename_conversation(conversation, title):
     conversation.title = title.strip()
+    conversation.touch()
     return conversation
 
 
@@ -123,6 +136,24 @@ def save_message(conversation_id, role, content):
     return message
 
 
+def get_message(conversation_id, message_id):
+    return db.session.execute(db.select(Message).where(
+        Message.conversation_id == conversation_id,
+        Message.id == message_id,
+    )).scalar_one_or_none()
+
+
+def get_reply(question):
+    # IDs can be interleaved across conversations. Never assume id + 1.
+    following = db.session.execute(
+        db.select(Message)
+        .where(Message.conversation_id == question.conversation_id,
+               Message.id > question.id)
+        .order_by(Message.id).limit(1)
+    ).scalar_one_or_none()
+    return following if following and following.role == "assistant" else None
+
+
 # -----------------------------
 # SERIALIZATION
 # -----------------------------
@@ -131,6 +162,7 @@ def serialize_conversation(conversation):
     return {
         "id": conversation.id,
         "title": conversation.title,
+        "updated_at": (conversation.updated_at or conversation.created_at).isoformat(),
         "created_at": conversation.created_at.isoformat(),
     }
 
@@ -141,6 +173,9 @@ def serialize_message(message):
         "conversation_id": message.conversation_id,
         "role": message.role,
         "content": message.content,
+        "lang": message.lang,
+        "sources": message.sources or [],
+        "chunks_retrieved": message.chunks_retrieved,
         "created_at": message.created_at.isoformat(),
     }
 

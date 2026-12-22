@@ -51,7 +51,7 @@ Coordinates the marketplace for available surplus energy and household requests.
 
 **Planned stack:** Spring Boot, Spring Data MongoDB, **MongoDB**, OpenFeign, and RabbitMQ.
 
-**Database:** `energy_marketplace_db` (owned exclusively by this microservice).
+**Database:** `energyshare_marketplace` (owned exclusively by this microservice).
 
 ### 4. Energy Transaction Service
 

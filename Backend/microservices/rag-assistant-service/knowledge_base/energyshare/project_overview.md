@@ -1,21 +1,12 @@
+<!-- en fr ar -->
+EnergyShare is a web prototype for Tunisian households to record solar production and electricity consumption, estimate surplus and simulate energy exchanges.
+EnergyShare est un prototype web qui permet aux foyers tunisiens de déclarer leur production solaire et leur consommation électrique, d’estimer le surplus et de simuler des échanges.
+تتيح منصة EnergyShare التجريبية للأسر التونسية تسجيل إنتاج الطاقة الشمسية واستهلاك الكهرباء وتقدير الفائض ومحاكاة التبادل.
 
-# EnergyShare Project Overview
+EnergyShare simulates transactions and payments. It does not transfer electricity physically or process real payments.
+EnergyShare simule les transactions et les paiements, sans transfert physique d’électricité ni paiement réel.
+تحاكي منصة EnergyShare المعاملات ولا تنقل الكهرباء فعليًا ولا تحوّل أموالًا حقيقية.
 
-EnergyShare is a prototype web platform designed
-for Tunisian households that produce or consume
-solar energy.
-
-The project is motivated by electricity supply
-challenges, including summer power interruptions
-in Tunisia.
-
-Households can record solar production and
-electricity consumption, calculate energy surplus,
-and participate in simulated energy exchanges.
-
-EnergyShare does not physically transfer electricity
-or process real payments.
-
-The application uses React, an API Gateway,
-and independently deployed backend microservices.
-    
+EnergyShare uses React, an API Gateway and independently deployed backend microservices.
+EnergyShare utilise React, une passerelle API et des microservices déployés séparément.
+تستخدم EnergyShare واجهة React وبوابة API وخدمات مصغّرة تُنشر بشكل مستقل.

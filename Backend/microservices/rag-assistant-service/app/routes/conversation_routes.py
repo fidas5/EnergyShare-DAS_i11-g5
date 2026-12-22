@@ -2,7 +2,7 @@
 from flask import Blueprint, jsonify, request, current_app
 
 from app.extensions import db
-from app.services.auth_context import current_owner_id
+from app.services.auth_context import get_owner
 from app.services.conversation_service import (
     create_conversation,
     get_conversation,
@@ -21,13 +21,6 @@ conversation_bp = Blueprint(
     __name__,
     url_prefix="/api/ai/conversations",
 )
-
-
-def get_owner():
-    try:
-        return current_owner_id()
-    except RuntimeError:
-        return None
 
 
 def parse_pagination(default_limit=10, max_limit=50):
@@ -56,14 +49,9 @@ def parse_pagination(default_limit=10, max_limit=50):
 def create():
     owner = get_owner()
 
-    if owner is None:
-        return jsonify({
-            "error": "Authentication is not configured"
-        }), 503
-
     data = request.get_json(silent=True)
 
-    if data is None:
+    if data is None and not request.get_data():
         data = {}
 
     if not isinstance(data, dict):
@@ -116,11 +104,6 @@ def create():
 def get_all():
     owner = get_owner()
 
-    if owner is None:
-        return jsonify({
-            "error": "Authentication is not configured"
-        }), 503
-
     params = parse_pagination()
 
     if params is None:
@@ -151,13 +134,9 @@ def get_all():
 # -------------------------------------
 
 @conversation_bp.get("/<int:conversation_id>")
+@conversation_bp.get("/<int:conversation_id>/messages")
 def get_one(conversation_id):
     owner = get_owner()
-
-    if owner is None:
-        return jsonify({
-            "error": "Authentication is not configured"
-        }), 503
 
     conversation = get_conversation(
         conversation_id,
@@ -208,14 +187,10 @@ def get_one(conversation_id):
 def update(conversation_id):
     owner = get_owner()
 
-    if owner is None:
-        return jsonify({
-            "error": "Authentication is not configured"
-        }), 503
-
     conversation = get_conversation(
         conversation_id,
         owner,
+        lock=True,
     )
 
     if conversation is None:
@@ -275,14 +250,10 @@ def update(conversation_id):
 def delete(conversation_id):
     owner = get_owner()
 
-    if owner is None:
-        return jsonify({
-            "error": "Authentication is not configured"
-        }), 503
-
     conversation = get_conversation(
         conversation_id,
         owner,
+        lock=True,
     )
 
     if conversation is None:
