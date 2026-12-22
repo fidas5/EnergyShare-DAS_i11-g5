@@ -31,6 +31,11 @@ class Conversation(db.Model):
         default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
 
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+
+    def touch(self):
+        self.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
     messages = db.relationship(
         "Message",
         back_populates="conversation",

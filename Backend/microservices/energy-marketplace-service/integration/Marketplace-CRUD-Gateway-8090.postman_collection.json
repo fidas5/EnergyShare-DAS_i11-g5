@@ -1,0 +1,2669 @@
+{
+  "info": {
+    "name": "Marketplace | CRUD via localhost 8090",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Exécuter les requêtes une par une dans l’ordre, ou lancer toute la collection avec une seule itération. La requête 01 initialise les données du scénario. Les requêtes de suppression annulent les objets et préservent leur historique. Aucune requête ne vide la base. Les erreurs 400 et 409 sont attendues uniquement aux étapes indiquées."
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [],
+  "item": [
+    {
+      "name": "01 · Connexion",
+      "description": "La Gateway doit trouver Marketplace dans Eureka. Cette étape crée de nouvelles variables de test à chaque exécution.",
+      "item": [
+        {
+          "name": "01 · Vérifier la Gateway et préparer les variables [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/instance",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "instance"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la Gateway et préparer les variables.\n\nRésultat attendu — HTTP 200. Le service energy-marketplace-service répond. Un vendeur, un acheteur, une zone et un créneau de deux heures sont générés."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const v=pm.collectionVariables;",
+                  "[\"drOffer\",\"drDemand\",\"drOne\",\"drTwo\"].forEach(k=>v.unset(k));",
+                  "const tag=pm.variables.replaceIn(\"{{$guid}}\").slice(0,8);",
+                  "const now=Date.now();",
+                  "v.set(\"drSeller\",\"SELLER-\"+tag);",
+                  "v.set(\"drBuyer\",\"BUYER-\"+tag);",
+                  "v.set(\"drZone\",\"Tunis-\"+tag);",
+                  "v.set(\"drStart\",new Date(now).toISOString().slice(0,19));",
+                  "v.set(\"drEnd\",new Date(now+7200000).toISOString().slice(0,19));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier la Gateway et préparer les variables\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.service).to.eql(\"energy-marketplace-service\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 · EnergyOffer",
+      "description": "Le vendeur publie son énergie. Marketplace consulte Monitoring avant la création et la modification. Annulation en fin de parcours.",
+      "item": [
+        {
+          "name": "02 · Publier une offre [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "http://localhost:8090/api/offers",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Publier une offre.\n\nRésultat attendu — HTTP 201. Offre ACTIVE de 4 kWh au prix de 0,30 TND/kWh. Son identifiant est enregistré dans drOffer.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sellerHouseholdId\": \"{{drSeller}}\",\n  \"quantityKwh\": 4,\n  \"pricePerKwh\": 0.3,\n  \"zone\": \"{{drZone}}\",\n  \"startTime\": \"{{drStart}}\",\n  \"endTime\": \"{{drEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drSeller\",\"drZone\",\"drStart\",\"drEnd\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Publier une offre\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.id).to.match(/^[a-f0-9]{24}$/i);",
+                  "  pm.collectionVariables.set(\"drOffer\", String(b.id));",
+                  "  pm.expect(b.status).to.eql(\"ACTIVE\");",
+                  "  pm.expect(b.remainingKwh).to.eql(4);",
+                  "  pm.expect(b.pricePerKwh).to.eql(0.3);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "03 · Lister toutes les offres [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers"
+              ]
+            },
+            "header": [],
+            "description": "Lister toutes les offres.\n\nRésultat attendu — HTTP 200. La liste contient l’offre créée."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lister toutes les offres\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drOffer\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "04 · Lire le détail de l’offre [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [],
+            "description": "Lire le détail de l’offre.\n\nRésultat attendu — HTTP 200. Vendeur correct, quantité initiale et restante de 4 kWh."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lire le détail de l’offre\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.sellerHouseholdId).to.eql(pm.collectionVariables.get(\"drSeller\"));",
+                  "  pm.expect(b.quantityKwh).to.eql(4);",
+                  "  pm.expect(b.remainingKwh).to.eql(4);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "05 · Consulter les offres du vendeur [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/household/{{drSeller}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "household",
+                "{{drSeller}}"
+              ]
+            },
+            "header": [],
+            "description": "Consulter les offres du vendeur.\n\nRésultat attendu — HTTP 200. La liste du vendeur contient cette offre."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drSeller\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Consulter les offres du vendeur\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drOffer\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "06 · Modifier quantité et prix [200]",
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Modifier quantité et prix.\n\nRésultat attendu — HTTP 200. Le même identifiant est conservé. Le stock passe à 5 kWh et le prix à 0,28 TND/kWh.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantityKwh\": 5,\n  \"pricePerKwh\": 0.28,\n  \"zone\": \"{{drZone}}\",\n  \"startTime\": \"{{drStart}}\",\n  \"endTime\": \"{{drEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\",\"drZone\",\"drStart\",\"drEnd\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Modifier quantité et prix\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.id).to.eql(pm.collectionVariables.get(\"drOffer\"));",
+                  "  pm.expect(b.quantityKwh).to.eql(5);",
+                  "  pm.expect(b.remainingKwh).to.eql(5);",
+                  "  pm.expect(b.pricePerKwh).to.eql(0.28);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "07 · Filtrer les offres disponibles [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/available?zone={{drZone}}&maxPrice=0.30&minQuantityKwh=5",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "{{drZone}}"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "0.30"
+                },
+                {
+                  "key": "minQuantityKwh",
+                  "value": "5"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Filtrer les offres disponibles.\n\nRésultat attendu — HTTP 200. L’offre modifiée satisfait les trois filtres."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drZone\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Filtrer les offres disponibles\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drOffer\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 · EnergyRequest",
+      "description": "L’acheteur est distinct du vendeur. Les dates et la zone correspondent à celles de l’offre.",
+      "item": [
+        {
+          "name": "08 · Créer une demande [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "http://localhost:8090/api/requests",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Créer une demande.\n\nRésultat attendu — HTTP 201. Demande OPEN de 3 kWh, sans réservation. Son identifiant est enregistré dans drDemand.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"buyerHouseholdId\": \"{{drBuyer}}\",\n  \"requestedKwh\": 3,\n  \"maxPrice\": 0.32,\n  \"zone\": \"{{drZone}}\",\n  \"startTime\": \"{{drStart}}\",\n  \"endTime\": \"{{drEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drBuyer\",\"drZone\",\"drStart\",\"drEnd\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Créer une demande\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.id).to.match(/^[a-f0-9]{24}$/i);",
+                  "  pm.collectionVariables.set(\"drDemand\", String(b.id));",
+                  "  pm.expect(b.reservedKwh).to.eql(0);",
+                  "  pm.expect(b.status).to.eql(\"OPEN\");",
+                  "  pm.expect(b.requestedKwh).to.eql(3);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "09 · Lister toutes les demandes [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests"
+              ]
+            },
+            "header": [],
+            "description": "Lister toutes les demandes.\n\nRésultat attendu — HTTP 200. La liste contient la nouvelle demande."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lister toutes les demandes\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drDemand\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "10 · Lire la demande [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [],
+            "description": "Lire la demande.\n\nRésultat attendu — HTTP 200. L’acheteur, les 3 kWh et le plafond de 0,32 sont enregistrés."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lire la demande\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.buyerHouseholdId).to.eql(pm.collectionVariables.get(\"drBuyer\"));",
+                  "  pm.expect(b.requestedKwh).to.eql(3);",
+                  "  pm.expect(b.maxPrice).to.eql(0.32);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "11 · Consulter les demandes de l’acheteur [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/household/{{drBuyer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "household",
+                "{{drBuyer}}"
+              ]
+            },
+            "header": [],
+            "description": "Consulter les demandes de l’acheteur.\n\nRésultat attendu — HTTP 200. Cette demande appartient au foyer acheteur."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drBuyer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Consulter les demandes de l’acheteur\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drDemand\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "12 · Modifier la demande [200]",
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Modifier la demande.\n\nRésultat attendu — HTTP 200. La demande reste OPEN et passe à 4 kWh, avec un prix maximal de 0,35 TND/kWh.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requestedKwh\": 4,\n  \"maxPrice\": 0.35,\n  \"zone\": \"{{drZone}}\",\n  \"startTime\": \"{{drStart}}\",\n  \"endTime\": \"{{drEnd}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\",\"drZone\",\"drStart\",\"drEnd\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Modifier la demande\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.id).to.eql(pm.collectionVariables.get(\"drDemand\"));",
+                  "  pm.expect(b.status).to.eql(\"OPEN\");",
+                  "  pm.expect(b.requestedKwh).to.eql(4);",
+                  "  pm.expect(b.maxPrice).to.eql(0.35);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "13 · Filtrer les demandes disponibles [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/available?zone={{drZone}}&minRemainingKwh=4",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "{{drZone}}"
+                },
+                {
+                  "key": "minRemainingKwh",
+                  "value": "4"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Filtrer les demandes disponibles.\n\nRésultat attendu — HTTP 200. La demande de 4 kWh figure dans la zone de test."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drZone\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Filtrer les demandes disponibles\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drDemand\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "14 · Calculer le matching [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/matching/requests/{{drDemand}}/offers",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "matching",
+                "requests",
+                "{{drDemand}}",
+                "offers"
+              ]
+            },
+            "header": [],
+            "description": "Calculer le matching.\n\nRésultat attendu — HTTP 200. Le besoin de 4 kWh est entièrement couvert pour 1,12 TND. Le matching ne réserve rien."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Calculer le matching\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.fullyCovered).to.eql(true);",
+                  "  pm.expect(b.matches[0].offerId).to.eql(pm.collectionVariables.get(\"drOffer\"));",
+                  "  pm.expect(b.proposedKwh).to.eql(4);",
+                  "  pm.expect(b.estimatedTotal).to.eql(1.12);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 · EnergyReservation",
+      "description": "Une réservation se crée puis change d’état. Aucun PUT générique ni confirmation de démonstration ne sont nécessaires. Poursuivre avant expiresAt.",
+      "item": [
+        {
+          "name": "15 · Réserver 1 kWh [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Réserver 1 kWh.\n\nRésultat attendu — HTTP 201. Réservation PENDING liée à la demande et à l’offre. Retenir expiresAt. L’identifiant est enregistré dans drOne.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{drOffer}}\",\n  \"requestId\": \"{{drDemand}}\",\n  \"buyerHouseholdId\": \"{{drBuyer}}\",\n  \"reservedKwh\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\",\"drDemand\",\"drBuyer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Réserver 1 kWh\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.id).to.match(/^[a-f0-9]{24}$/i);",
+                  "  pm.collectionVariables.set(\"drOne\", String(b.id));",
+                  "  pm.expect(b.reservedKwh).to.eql(1);",
+                  "  pm.expect(b.status).to.eql(\"PENDING\");",
+                  "  pm.expect(b.offerId).to.eql(pm.collectionVariables.get(\"drOffer\"));",
+                  "  pm.expect(b.requestId).to.eql(pm.collectionVariables.get(\"drDemand\"));",
+                  "  pm.expect(b.expiresAt).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "16 · Lister les réservations [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "header": [],
+            "description": "Lister les réservations.\n\nRésultat attendu — HTTP 200. La première réservation figure dans la liste."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lister les réservations\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drOne\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "17 · Lire la réservation [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/{{drOne}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "{{drOne}}"
+              ]
+            },
+            "header": [],
+            "description": "Lire la réservation.\n\nRésultat attendu — HTTP 200. 1 kWh en attente pour le foyer acheteur."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOne\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lire la réservation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.reservedKwh).to.eql(1);",
+                  "  pm.expect(b.status).to.eql(\"PENDING\");",
+                  "  pm.expect(b.buyerHouseholdId).to.eql(pm.collectionVariables.get(\"drBuyer\"));",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "18 · Réservations de l’acheteur [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/household/{{drBuyer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "household",
+                "{{drBuyer}}"
+              ]
+            },
+            "header": [],
+            "description": "Réservations de l’acheteur.\n\nRésultat attendu — HTTP 200. La liste filtrée contient la première réservation."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drBuyer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Réservations de l’acheteur\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drOne\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "19 · Réservations du vendeur [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/seller/{{drSeller}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "seller",
+                "{{drSeller}}"
+              ]
+            },
+            "header": [],
+            "description": "Réservations du vendeur.\n\nRésultat attendu — HTTP 200. La liste filtrée contient la première réservation."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drSeller\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Réservations du vendeur\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drOne\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "20 · Réservations de l’offre [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/offer/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "offer",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [],
+            "description": "Réservations de l’offre.\n\nRésultat attendu — HTTP 200. La liste filtrée contient la première réservation."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Réservations de l’offre\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drOne\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "21 · Réservations de la demande [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/request/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "request",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [],
+            "description": "Réservations de la demande.\n\nRésultat attendu — HTTP 200. La liste filtrée contient la première réservation."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Réservations de la demande\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).to.include(pm.collectionVariables.get(\"drOne\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "22 · Consulter les données pour Transaction [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/{{drOne}}/transaction",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "{{drOne}}",
+                "transaction"
+              ]
+            },
+            "header": [],
+            "description": "Consulter les données pour Transaction.\n\nRésultat attendu — HTTP 200. 1 kWh à 0,28 TND/kWh en attente. Cette lecture ne déclenche aucun paiement."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOne\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Consulter les données pour Transaction\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.energyKwh).to.eql(1);",
+                  "  pm.expect(b.pricePerKwh).to.eql(0.28);",
+                  "  pm.expect(b.status).to.eql(\"PENDING\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "23 · Contrôler la diminution du stock [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [],
+            "description": "Contrôler la diminution du stock.\n\nRésultat attendu — HTTP 200. Il reste 4 kWh sur les 5 initiaux."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Contrôler la diminution du stock\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.remainingKwh).to.eql(4);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "24 · Contrôler la demande partielle [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [],
+            "description": "Contrôler la demande partielle.\n\nRésultat attendu — HTTP 200. 1 kWh réservé sur 4. État PARTIALLY_FULFILLED."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Contrôler la demande partielle\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.reservedKwh).to.eql(1);",
+                  "  pm.expect(b.status).to.eql(\"PARTIALLY_FULFILLED\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "25 · Recalculer le besoin [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/matching/requests/{{drDemand}}/offers",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "matching",
+                "requests",
+                "{{drDemand}}",
+                "offers"
+              ]
+            },
+            "header": [],
+            "description": "Recalculer le besoin.\n\nRésultat attendu — HTTP 200. Il reste 3 kWh à réserver pour un montant estimé de 0,84 TND."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Recalculer le besoin\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.remainingNeedKwh).to.eql(3);",
+                  "  pm.expect(b.estimatedTotal).to.eql(0.84);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 · Contrôles métier et seconde réservation",
+      "description": "Les quatre refus sont attendus. Vérifier que les tests restent verts.",
+      "item": [
+        {
+          "name": "26 · Refuser une expiration prématurée [409]",
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/{{drOne}}/expire",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "{{drOne}}",
+                "expire"
+              ]
+            },
+            "header": [],
+            "description": "Refuser une expiration prématurée.\n\nRésultat attendu — HTTP 409. La réservation reste PENDING avant expiresAt."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOne\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"Refuser une expiration prématurée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(409);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.message).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(b.message).to.eql(\"Reservation has not expired yet\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "27 · Interdire l’auto-réservation [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Interdire l’auto-réservation.\n\nRésultat attendu — HTTP 400. Le vendeur ne peut pas réserver son offre.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{drOffer}}\",\n  \"requestId\": \"{{drDemand}}\",\n  \"buyerHouseholdId\": \"{{drSeller}}\",\n  \"reservedKwh\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\",\"drDemand\",\"drSeller\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Interdire l’auto-réservation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.message).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(b.message).to.eql(\"Cannot reserve your own offer\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "28 · Refuser 4 kWh pour un besoin de 3 [409]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Refuser 4 kWh pour un besoin de 3.\n\nRésultat attendu — HTTP 409. Le besoin restant de la demande est dépassé.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{drOffer}}\",\n  \"requestId\": \"{{drDemand}}\",\n  \"buyerHouseholdId\": \"{{drBuyer}}\",\n  \"reservedKwh\": 4\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\",\"drDemand\",\"drBuyer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"Refuser 4 kWh pour un besoin de 3\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(409);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.message).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(b.message).to.eql(\"Reservation exceeds requested quantity\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "29 · Protéger une offre réservée [409]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [],
+            "description": "Protéger une offre réservée.\n\nRésultat attendu — HTTP 409. L’offre reste active car une réservation est en cours."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"Protéger une offre réservée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(409);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.message).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(b.message).to.eql(\"Offer has reserved energy\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "30 · Réserver les 3 kWh restants [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Réserver les 3 kWh restants.\n\nRésultat attendu — HTTP 201. Seconde réservation PENDING. Identifiant enregistré dans drTwo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{drOffer}}\",\n  \"requestId\": \"{{drDemand}}\",\n  \"buyerHouseholdId\": \"{{drBuyer}}\",\n  \"reservedKwh\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\",\"drDemand\",\"drBuyer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Réserver les 3 kWh restants\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.id).to.match(/^[a-f0-9]{24}$/i);",
+                  "  pm.collectionVariables.set(\"drTwo\", String(b.id));",
+                  "  pm.expect(b.reservedKwh).to.eql(3);",
+                  "  pm.expect(b.status).to.eql(\"PENDING\");",
+                  "  pm.expect(b.offerId).to.eql(pm.collectionVariables.get(\"drOffer\"));",
+                  "  pm.expect(b.requestId).to.eql(pm.collectionVariables.get(\"drDemand\"));",
+                  "  pm.expect(b.expiresAt).to.be.a(\"string\").and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "31 · Vérifier la couverture complète [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la couverture complète.\n\nRésultat attendu — HTTP 200. La demande passe à FULFILLED avec 4 kWh réservés."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier la couverture complète\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.reservedKwh).to.eql(4);",
+                  "  pm.expect(b.status).to.eql(\"FULFILLED\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "32 · Contrôler le stock final [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [],
+            "description": "Contrôler le stock final.\n\nRésultat attendu — HTTP 200. L’offre conserve 1 kWh disponible."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Contrôler le stock final\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.remainingKwh).to.eql(1);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "33 · Vérifier le retrait de la demande [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/available?zone={{drZone}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "{{drZone}}"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Vérifier le retrait de la demande.\n\nRésultat attendu — HTTP 200. La demande couverte disparaît des demandes disponibles."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drZone\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier le retrait de la demande\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).not.to.include(pm.collectionVariables.get(\"drDemand\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 · Annulations et historique",
+      "description": "Annuler les réservations avant la demande et l’offre. Les documents demeurent consultables après annulation.",
+      "item": [
+        {
+          "name": "34 · Annuler la seconde réservation [204]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/{{drTwo}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "{{drTwo}}"
+              ]
+            },
+            "header": [],
+            "description": "Annuler la seconde réservation.\n\nRésultat attendu — HTTP 204. Les 3 kWh sont restitués. La réponse est vide."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drTwo\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"Annuler la seconde réservation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "  pm.expect(pm.response.text()).to.equal(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "35 · Vérifier la seconde annulation [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/{{drTwo}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "{{drTwo}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la seconde annulation.\n\nRésultat attendu — HTTP 200. La seconde réservation est CANCELLED."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drTwo\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier la seconde annulation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql(\"CANCELLED\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "36 · Vérifier la réouverture partielle [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la réouverture partielle.\n\nRésultat attendu — HTTP 200. La première réservation de 1 kWh reste en place."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier la réouverture partielle\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.reservedKwh).to.eql(1);",
+                  "  pm.expect(b.status).to.eql(\"PARTIALLY_FULFILLED\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "37 · Annuler la première réservation [204]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/{{drOne}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "{{drOne}}"
+              ]
+            },
+            "header": [],
+            "description": "Annuler la première réservation.\n\nRésultat attendu — HTTP 204. Le dernier kWh réservé est restitué. La réponse est vide."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOne\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"Annuler la première réservation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "  pm.expect(pm.response.text()).to.equal(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "38 · Vérifier la première annulation [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/reservations/{{drOne}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "reservations",
+                "{{drOne}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la première annulation.\n\nRésultat attendu — HTTP 200. La première réservation est CANCELLED."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOne\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier la première annulation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql(\"CANCELLED\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "39 · Vérifier le stock restauré [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier le stock restauré.\n\nRésultat attendu — HTTP 200. Les 5 kWh sont à nouveau disponibles."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier le stock restauré\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.remainingKwh).to.eql(5);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "40 · Vérifier la demande réouverte [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la demande réouverte.\n\nRésultat attendu — HTTP 200. La demande est OPEN avec 0 kWh réservé."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier la demande réouverte\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.reservedKwh).to.eql(0);",
+                  "  pm.expect(b.status).to.eql(\"OPEN\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "41 · Annuler la demande [204]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [],
+            "description": "Annuler la demande.\n\nRésultat attendu — HTTP 204. La demande est retirée des disponibilités. La réponse est vide."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"Annuler la demande\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "  pm.expect(pm.response.text()).to.equal(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "42 · Lire la demande annulée [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/{{drDemand}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "{{drDemand}}"
+              ]
+            },
+            "header": [],
+            "description": "Lire la demande annulée.\n\nRésultat attendu — HTTP 200. La demande reste consultable avec le statut CANCELLED."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drDemand\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lire la demande annulée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql(\"CANCELLED\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "43 · Annuler l’offre [204]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [],
+            "description": "Annuler l’offre.\n\nRésultat attendu — HTTP 204. L’offre est retirée des disponibilités. La réponse est vide."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"Annuler l’offre\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "  pm.expect(pm.response.text()).to.equal(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "44 · Lire l’offre annulée [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/{{drOffer}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "{{drOffer}}"
+              ]
+            },
+            "header": [],
+            "description": "Lire l’offre annulée.\n\nRésultat attendu — HTTP 200. L’offre reste consultable avec le statut CANCELLED."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drOffer\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lire l’offre annulée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql(\"CANCELLED\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "45 · Contrôler les offres disponibles [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/offers/available?zone={{drZone}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "offers",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "{{drZone}}"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Contrôler les offres disponibles.\n\nRésultat attendu — HTTP 200. L’offre annulée est absente."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drZone\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Contrôler les offres disponibles\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).not.to.include(pm.collectionVariables.get(\"drOffer\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "46 · Contrôler les demandes disponibles [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8090/api/requests/available?zone={{drZone}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "8090",
+              "path": [
+                "api",
+                "requests",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "{{drZone}}"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Contrôler les demandes disponibles.\n\nRésultat attendu — HTTP 200. La demande annulée est absente."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"drZone\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!v || !/^[-A-Za-z0-9:]+$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Commencer par la requête 01 et respecter l’ordre.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Contrôler les demandes disponibles\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.map(item=>item.id)).not.to.include(pm.collectionVariables.get(\"drDemand\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ]
+}

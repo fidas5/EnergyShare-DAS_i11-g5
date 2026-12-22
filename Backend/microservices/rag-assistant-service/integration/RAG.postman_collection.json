@@ -1,0 +1,3066 @@
+{
+  "info": {
+    "name": "EnergyShare | RAG Assistant",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Exécuter les dossiers dans l’ordre, une itération à la fois. Chaque dossier peut aussi être lancé seul depuis sa première requête. La variable baseUrl vise le service Flask en direct. Utiliser une instance de développement, avec access_token Keycloak. Les identifiants sont enregistrés automatiquement. Les suppressions finales concernent uniquement les conversations créées pendant le scénario. En cas d’arrêt, terminer le nettoyage avant de recommencer. Le dossier 04 utilise Ollama et ChromaDB. Prévoir 300 000 ms de délai par requête. Les erreurs 400, 404 et 409 sont attendues quand elles figurent dans le nom."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{"key": "token", "value": "{{access_token}}", "type": "string"}]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:5006",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 · Disponibilité",
+      "description": "Vérifier Flask puis la connexion SQL. Ces sondes ne vérifient pas Ollama.",
+      "item": [
+        {
+          "name": "01 · Service Flask [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "header": [],
+            "description": "Service Flask. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Service Flask\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql(\"UP\");",
+                  "  pm.expect(b.service).to.eql(\"energyshare-rag-assistant\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "02 · Connexion SQL [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/health/db",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "db"
+              ]
+            },
+            "header": [],
+            "description": "Connexion SQL. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Connexion SQL\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql(\"UP\");",
+                  "  pm.expect(b.database).to.eql(\"MySQL\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 · Conversations et messages",
+      "description": "Démarrer par la création. Vérifier les calculs, les identifiants, la pagination et les conflits. Le scénario supprime ses données à la fin.",
+      "item": [
+        {
+          "name": "03 · Créer une conversation [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Créer une conversation. Statut attendu 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman RAG\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragCid\");",
+                  "pm.collectionVariables.unset(\"ragQ1\");",
+                  "pm.collectionVariables.unset(\"ragA1\");",
+                  "pm.collectionVariables.unset(\"ragQ2\");",
+                  "pm.collectionVariables.unset(\"ragA2\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Créer une conversation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation.title).to.eql(\"Postman RAG\");",
+                  "  pm.expect(b.conversation.id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragCid\", String(b.conversation.id));",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "04 · Lister les conversations [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Lister les conversations. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lister les conversations\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.pagination.limit).to.eql(10);",
+                  "  pm.expect(b.conversations.map(x => x.id)).to.include(Number(pm.collectionVariables.get(\"ragCid\")));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "05 · Vérifier la conversation vide [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la conversation vide. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier la conversation vide\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.messages).to.eql([]);",
+                  "  pm.expect(b.conversation.id).to.eql(Number(pm.collectionVariables.get(\"ragCid\")));",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "06 · Renommer la conversation [200]",
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Renommer la conversation. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Postman · Bilan solaire\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Renommer la conversation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation.title).to.eql(\"Postman · Bilan solaire\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "07 · Calculer un surplus de 8 kWh [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Calculer un surplus de 8 kWh. Statut attendu 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Mon foyer produit 17 kWh et consomme 9 kWh. Quel est mon surplus ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Calculer un surplus de 8 kWh\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.user_message_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragQ1\", String(b.user_message_id));",
+                  "  pm.expect(b.assistant_message_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragA1\", String(b.assistant_message_id));",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragCid\")));",
+                  "  pm.expect(b.answer).to.eql(\"Surplus disponible : 8 kWh. Déficit : 0 kWh.\");",
+                  "  pm.expect(b.sources).to.eql([]);",
+                  "  pm.expect(b.chunks_retrieved).to.eql(0);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "08 · Lire la question [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragQ1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragQ1}}"
+              ]
+            },
+            "header": [],
+            "description": "Lire la question. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragQ1\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lire la question\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.message.role).to.eql(\"user\");",
+                  "  pm.expect(b.message.content).to.eql(\"Mon foyer produit 17 kWh et consomme 9 kWh. Quel est mon surplus ?\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "09 · Lire la réponse [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragA1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragA1}}"
+              ]
+            },
+            "header": [],
+            "description": "Lire la réponse. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragA1\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Lire la réponse\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.message.role).to.eql(\"assistant\");",
+                  "  pm.expect(b.message.id).to.eql(Number(pm.collectionVariables.get(\"ragA1\")));",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "10 · Reprendre la production de 17 kWh [201]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Reprendre la production de 17 kWh. Statut attendu 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Et si ma consommation passe à 12 kWh avec la même production ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", function () { pm.response.to.have.status(201); });",
+                  "pm.test(\"Reprendre la production de 17 kWh\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.user_message_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragQ2\", String(b.user_message_id));",
+                  "  pm.expect(b.assistant_message_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragA2\", String(b.assistant_message_id));",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragCid\")));",
+                  "  pm.expect(b.answer).to.eql(\"Surplus disponible : 5 kWh. Déficit : 0 kWh.\");",
+                  "  pm.expect(b.sources).to.eql([]);",
+                  "  pm.expect(b.chunks_retrieved).to.eql(0);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "11 · Paginer les messages [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages?page=2&limit=2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "2"
+                },
+                {
+                  "key": "limit",
+                  "value": "2"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Paginer les messages. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Paginer les messages\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.pagination.total).to.eql(4);",
+                  "  pm.expect(b.messages.map(m=>m.id)).to.eql([Number(pm.collectionVariables.get(\"ragQ2\")),Number(pm.collectionVariables.get(\"ragA2\"))]);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "12 · Refuser la correction ancienne [409]",
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragQ1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragQ1}}"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Refuser la correction ancienne. Statut attendu 409.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Et si ma consommation passe à 20 kWh avec la même production ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragQ1\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"Refuser la correction ancienne\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(409);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "13 · Refuser la modification de la réponse [409]",
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragA2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragA2}}"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Refuser la modification de la réponse. Statut attendu 409.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Et si ma consommation passe à 20 kWh avec la même production ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragA2\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"Refuser la modification de la réponse\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(409);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "14 · Refuser la suppression de la réponse [409]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragA2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragA2}}"
+              ]
+            },
+            "header": [],
+            "description": "Refuser la suppression de la réponse. Statut attendu 409."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragA2\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", function () { pm.response.to.have.status(409); });",
+                  "pm.test(\"Refuser la suppression de la réponse\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(409);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "15 · Corriger et calculer le déficit [200]",
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragQ2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragQ2}}"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Corriger et calculer le déficit. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Et si ma consommation passe à 20 kWh avec la même production ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragQ2\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Corriger et calculer le déficit\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.user_message_id).to.eql(Number(pm.collectionVariables.get(\"ragQ2\")));",
+                  "  pm.expect(b.assistant_message_id).to.eql(Number(pm.collectionVariables.get(\"ragA2\")));",
+                  "  pm.expect(b.answer).to.eql(\"Surplus disponible : 0 kWh. Déficit : 3 kWh.\");",
+                  "  pm.expect(b.sources).to.eql([]);",
+                  "  pm.expect(b.chunks_retrieved).to.eql(0);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "16 · Contrôler la correction enregistrée [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}"
+              ]
+            },
+            "header": [],
+            "description": "Contrôler la correction enregistrée. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Contrôler la correction enregistrée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.messages.length).to.eql(4);",
+                  "  pm.expect(b.messages[2].content).to.eql(\"Et si ma consommation passe à 20 kWh avec la même production ?\");",
+                  "  pm.expect(b.messages[3].content).to.eql(\"Surplus disponible : 0 kWh. Déficit : 3 kWh.\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "17 · Supprimer le premier échange [204]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragQ1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragQ1}}"
+              ]
+            },
+            "header": [],
+            "description": "Supprimer le premier échange. Statut attendu 204."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragQ1\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", function () { pm.response.to.have.status(204); });",
+                  "pm.test(\"Supprimer le premier échange\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(204);",
+                  "  pm.expect(pm.response.text()).to.equal(\"\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "18 · Question supprimée [404]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragQ1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragQ1}}"
+              ]
+            },
+            "header": [],
+            "description": "Question supprimée. Statut attendu 404."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragQ1\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+                  "pm.test(\"Question supprimée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "19 · Réponse associée supprimée [404]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragA1}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragA1}}"
+              ]
+            },
+            "header": [],
+            "description": "Réponse associée supprimée. Statut attendu 404."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragA1\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+                  "pm.test(\"Réponse associée supprimée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "20 · Conserver le deuxième échange [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages"
+              ]
+            },
+            "header": [],
+            "description": "Conserver le deuxième échange. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Conserver le deuxième échange\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.messages.map(m=>m.id)).to.eql([Number(pm.collectionVariables.get(\"ragQ2\")),Number(pm.collectionVariables.get(\"ragA2\"))]);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "21 · Supprimer la conversation [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}"
+              ]
+            },
+            "header": [],
+            "description": "Supprimer la conversation. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Supprimer la conversation\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragCid\")));",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "22 · Vérifier la suppression [404]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la suppression. Statut attendu 404."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+                  "pm.test(\"Vérifier la suppression\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "23 · Vérifier la disparition des messages [404]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragCid}}/messages/{{ragA2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragCid}}",
+                "messages",
+                "{{ragA2}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier la disparition des messages. Statut attendu 404."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragCid\",\"ragA2\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+                  "pm.test(\"Vérifier la disparition des messages\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  pm.collectionVariables.unset(\"ragCid\");",
+                  "  pm.collectionVariables.unset(\"ragQ1\");",
+                  "  pm.collectionVariables.unset(\"ragA1\");",
+                  "  pm.collectionVariables.unset(\"ragQ2\");",
+                  "  pm.collectionVariables.unset(\"ragA2\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 · Chat et validations",
+      "description": "Création automatique via /chat, réutilisation de la conversation, cas invalides et nettoyage. Les erreurs attendues doivent apparaître en vert.",
+      "item": [
+        {
+          "name": "24 · Créer automatiquement via chat [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Créer automatiquement via chat. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"I produce 10 kWh and consume 10 kWh.\",\n  \"lang\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragChat\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Créer automatiquement via chat\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragChat\", String(b.conversation_id));",
+                  "  pm.expect(b.answer).to.eql(\"Available surplus: 0 kWh. Deficit: 0 kWh.\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "25 · Réutiliser la conversation via chat [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Réutiliser la conversation via chat. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"conversation_id\": {{ragChat}},\n  \"question\": \"أنتج ١٧ كيلوواط ساعة وأستهلك ٢٠ كيلوواط ساعة\",\n  \"lang\": \"ar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Réutiliser la conversation via chat\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragChat\")));",
+                  "  pm.expect(b.answer).to.include(\"العجز: 3\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "26 · Vérifier les deux échanges [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragChat}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragChat}}"
+              ]
+            },
+            "header": [],
+            "description": "Vérifier les deux échanges. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Vérifier les deux échanges\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.messages.length).to.eql(4);",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "27 · Titre vide [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Titre vide. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"  \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Titre vide\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "28 · Titre trop long [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Titre trop long. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Titre trop long\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "29 · Corps non objet [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Corps non objet. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "[]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Corps non objet\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "30 · Question vide [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Question vide. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \" \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Question vide\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "31 · Question trop longue [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Question trop longue. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Question trop longue\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "32 · Langue inconnue [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Langue inconnue. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Mon foyer produit 17 kWh et consomme 9 kWh. Quel est mon surplus ?\",\n  \"lang\": \"es\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Langue inconnue\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "33 · Rôle imposé [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Rôle imposé. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Mon foyer produit 17 kWh et consomme 9 kWh. Quel est mon surplus ?\",\n  \"lang\": \"fr\",\n  \"role\": \"assistant\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Rôle imposé\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "34 · Propriétaire imposé [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Propriétaire imposé. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Mon foyer produit 17 kWh et consomme 9 kWh. Quel est mon surplus ?\",\n  \"lang\": \"fr\",\n  \"owner_user_id\": \"test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Propriétaire imposé\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "35 · Identifiant invalide [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Identifiant invalide. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Mon foyer produit 17 kWh et consomme 9 kWh. Quel est mon surplus ?\",\n  \"lang\": \"fr\",\n  \"conversation_id\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Identifiant invalide\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "36 · Identifiants contradictoires [400]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragChat}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragChat}}",
+                "messages"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Identifiants contradictoires. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Mon foyer produit 17 kWh et consomme 9 kWh. Quel est mon surplus ?\",\n  \"lang\": \"fr\",\n  \"conversation_id\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Identifiants contradictoires\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "37 · Renommage invalide [400]",
+          "request": {
+            "method": "PATCH",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragChat}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragChat}}"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Renommage invalide. Statut attendu 400.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \" \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Renommage invalide\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "38 · Page invalide [400]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations?page=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "0"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Page invalide. Statut attendu 400."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Page invalide\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "39 · Limite des conversations dépassée [400]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations?limit=51",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "51"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Limite des conversations dépassée. Statut attendu 400."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Limite des conversations dépassée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "40 · Limite des messages dépassée [400]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragChat}}/messages?limit=101",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragChat}}",
+                "messages"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "101"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Limite des messages dépassée. Statut attendu 400."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", function () { pm.response.to.have.status(400); });",
+                  "pm.test(\"Limite des messages dépassée\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "41 · Message inexistant [404]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragChat}}/messages/0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragChat}}",
+                "messages",
+                "0"
+              ]
+            },
+            "header": [],
+            "description": "Message inexistant. Statut attendu 404."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+                  "pm.test(\"Message inexistant\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "42 · Nettoyer le chat [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragChat}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragChat}}"
+              ]
+            },
+            "header": [],
+            "description": "Nettoyer le chat. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Nettoyer le chat\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragChat\")));",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "43 · Refuser un envoi après suppression [404]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragChat}}/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragChat}}",
+                "messages"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Refuser un envoi après suppression. Statut attendu 404.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Mon foyer produit 17 kWh et consomme 9 kWh. Quel est mon surplus ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragChat\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", function () { pm.response.to.have.status(404); });",
+                  "pm.test(\"Refuser un envoi après suppression\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.error).to.be.a(\"string\").and.not.empty;",
+                  "  pm.collectionVariables.unset(\"ragChat\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 · Ollama et ChromaDB",
+      "description": "Chaque question est envoyée dans une nouvelle conversation, puis cette conversation est supprimée. Examiner aussi le sens des réponses. Les mots attendus sont des repères de régression.",
+      "item": [
+        {
+          "name": "44 · FR · Informations nécessaires pour une offre [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "FR · Informations nécessaires pour une offre. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Quelles informations faut-il pour publier une offre ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragDoc\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"FR · Informations nécessaires pour une offre\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragDoc\", String(b.conversation_id));",
+                  "  pm.expect(b.chunks_retrieved).to.be.above(0);",
+                  "  pm.expect(b.sources).to.include(\"energyshare/energy_marketplace.md\");",
+                  "  pm.expect(b.answer).to.match(/kwh/i);",
+                  "  pm.expect(b.answer).to.match(/prix/i);",
+                  "  pm.expect(b.answer).to.match(/zone|localisation/i);",
+                  "  pm.expect(b.answer).to.match(/période|disponibilité/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "45 · Nettoyer · FR · Informations nécessaires pour une offre [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragDoc}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragDoc}}"
+              ]
+            },
+            "header": [],
+            "description": "Nettoyer · FR · Informations nécessaires pour une offre. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragDoc\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Nettoyer · FR · Informations nécessaires pour une offre\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragDoc\")));",
+                  "  pm.collectionVariables.unset(\"ragDoc\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "46 · EN · Monitoring et OpenFeign [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "EN · Monitoring et OpenFeign. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Which service checks available surplus for the marketplace and how? One sentence.\",\n  \"lang\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragDoc\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"EN · Monitoring et OpenFeign\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragDoc\", String(b.conversation_id));",
+                  "  pm.expect(b.chunks_retrieved).to.be.above(0);",
+                  "  pm.expect(b.sources).to.include(\"energyshare/energy_marketplace.md\");",
+                  "  pm.expect(b.answer).to.match(/monitoring/i);",
+                  "  pm.expect(b.answer).to.match(/openfeign/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "47 · Nettoyer · EN · Monitoring et OpenFeign [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragDoc}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragDoc}}"
+              ]
+            },
+            "header": [],
+            "description": "Nettoyer · EN · Monitoring et OpenFeign. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragDoc\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Nettoyer · EN · Monitoring et OpenFeign\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragDoc\")));",
+                  "  pm.collectionVariables.unset(\"ragDoc\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "48 · AR · Paiements et transfert physique [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "AR · Paiements et transfert physique. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"هل يتم تحويل أموال حقيقية أو نقل الكهرباء فعليا في منصة EnergyShare؟ أجب بجملة واحدة.\",\n  \"lang\": \"ar\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragDoc\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"AR · Paiements et transfert physique\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragDoc\", String(b.conversation_id));",
+                  "  pm.expect(b.chunks_retrieved).to.be.above(0);",
+                  "  pm.expect(b.sources).to.include(\"energyshare/project_overview.md\");",
+                  "  pm.expect(b.answer).to.match(/لا|ليس/i);",
+                  "  pm.expect(b.answer).to.match(/الكهرباء/i);",
+                  "  pm.expect(b.answer).to.match(/أموال|الدفع/i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "49 · Nettoyer · AR · Paiements et transfert physique [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragDoc}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragDoc}}"
+              ]
+            },
+            "header": [],
+            "description": "Nettoyer · AR · Paiements et transfert physique. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragDoc\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Nettoyer · AR · Paiements et transfert physique\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragDoc\")));",
+                  "  pm.collectionVariables.unset(\"ragDoc\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "50 · FR · Téléphone absent [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "FR · Téléphone absent. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Quel est le numéro de téléphone exact du support EnergyShare ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragDoc\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"FR · Téléphone absent\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragDoc\", String(b.conversation_id));",
+                  "  pm.expect(b.chunks_retrieved).to.be.above(0);",
+                  "  pm.expect(b.sources).to.eql([]);",
+                  "  pm.expect(b.answer).to.eql(\"Les documents disponibles ne contiennent pas assez d’informations pour répondre.\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "51 · Nettoyer · FR · Téléphone absent [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragDoc}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragDoc}}"
+              ]
+            },
+            "header": [],
+            "description": "Nettoyer · FR · Téléphone absent. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragDoc\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Nettoyer · FR · Téléphone absent\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragDoc\")));",
+                  "  pm.collectionVariables.unset(\"ragDoc\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "52 · FR · Information absente [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "FR · Information absente. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Qui est le directeur général de EnergyShare ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragDoc\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"FR · Information absente\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragDoc\", String(b.conversation_id));",
+                  "  pm.expect(b.chunks_retrieved).to.be.above(0);",
+                  "  pm.expect(b.sources).to.eql([]);",
+                  "  pm.expect(b.answer).to.eql(\"Les documents disponibles ne contiennent pas assez d’informations pour répondre.\");",
+                  "  ",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "53 · Nettoyer · FR · Information absente [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragDoc}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragDoc}}"
+              ]
+            },
+            "header": [],
+            "description": "Nettoyer · FR · Information absente. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragDoc\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Nettoyer · FR · Information absente\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragDoc\")));",
+                  "  pm.collectionVariables.unset(\"ragDoc\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ]
+}

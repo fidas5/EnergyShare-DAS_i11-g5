@@ -1,4 +1,4 @@
-﻿
+
 import os
 
 from flask import Flask, jsonify
@@ -11,9 +11,10 @@ from app.routes.chat_routes import chat_bp
 from app.routes.conversation_routes import conversation_bp
 
 import app.models
+from app.services.auth_context import authenticate
 
 
-def create_app():
+def create_app(config=None):
     app = Flask(__name__)
     app.config.from_object(Config)
 
@@ -21,6 +22,9 @@ def create_app():
     app.config["DEBUG"] = (
             os.getenv("FLASK_DEBUG", "false").lower() == "true"
     )
+
+    if config:
+        app.config.update(config)
 
     # Initialize MySQL and migrations
     db.init_app(app)
@@ -36,6 +40,9 @@ def create_app():
         }
     )
 
+    app.before_request(authenticate)
+    app.config["MAX_CONTENT_LENGTH"] = 65536
+
     # Register REST API routes
     app.register_blueprint(chat_bp)
     app.register_blueprint(conversation_bp)
@@ -45,7 +52,7 @@ def create_app():
         return jsonify({
             "service": "energyshare-rag-assistant",
             "status": "UP",
-            "instance": os.getenv("PORT", "5005")
+            "instance": os.getenv("PORT", "5006")
         }), 200
 
     @app.get("/health/db")
@@ -68,4 +75,6 @@ def create_app():
                 "status": "DOWN"
             }), 503
 
+    from app.services.readiness import readiness
+    app.add_url_rule('/health/ready', view_func=readiness)
     return app

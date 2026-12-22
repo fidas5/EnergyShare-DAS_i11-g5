@@ -47,7 +47,7 @@ def explore_chromadb():
         "unique_ids": len(set(ids)),
         "projects": dict(projects),
         "embedding_model": "all-MiniLM-L6-v2",
-        "collection": "energyshare_kb",
+        "collection": db._collection.name,
     }
 
     # Export statistics

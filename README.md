@@ -107,7 +107,7 @@ Multiple instances improve application-level availability, but do not eliminate 
 | Energy Monitoring | 8082 | 8085 |
 | Energy Marketplace | 8083 | 8086 |
 | Energy Transaction | 8084 | 8088 |
-| RAG Assistant | 5005 | 5006 |
+| RAG Assistant | 5006 | — |
 | React / Vite | 5173 (default) | — |
 
 Secondary ports are intended for local resilience tests. Verify that each port is available before starting another instance.
@@ -132,7 +132,7 @@ Configure each service using its own `application.properties`, environment varia
 | --- | --- | --- |
 | User & Household | `household_db` | PostgreSQL, port 5432 |
 | Energy Transaction | `transaction_db` | PostgreSQL, port 5433 in the local Docker setup |
-| Energy Marketplace | `energy_marketplace_db` | MongoDB; use the configured connection URI |
+| Energy Marketplace | `energyshare_marketplace` | MongoDB via the configured connection URI |
 
 
 ### Start the backend
@@ -146,9 +146,11 @@ Configure each service using its own `application.properties`, environment varia
 mvn spring-boot:run
 ```
 
-5. Start the Flask RAG Assistant from its module. In Windows PowerShell, with the virtual environment already configured:
+5. Configure [RAG Assistant](Backend/microservices/rag-assistant-service/README.md) and run these commands from its folder in PowerShell:
 
 ```powershell
+.\venv\Scripts\python.exe -m flask --app run:app db upgrade
+.\venv\Scripts\python.exe -m app.rag.load_data
 .\venv\Scripts\python.exe run.py
 ```
 

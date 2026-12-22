@@ -1,6 +1,51 @@
 
 services:
 
+  # Keycloak - local development
+  keycloak-postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD is required}"
+    volumes:
+      - keycloak-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "keycloak", "-d", "keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    command: start-dev
+    ports:
+      - "127.0.0.1:8180:8080"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD is required}"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}"
+      KC_HEALTH_ENABLED: "true"
+    depends_on:
+      keycloak-postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          { printf 'HEAD /health/ready HTTP/1.0\r\n\r\n' >&0; grep 'HTTP/1.0 200'; } 0<>/dev/tcp/127.0.0.1/9000
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
   # ==========================================
   # EUREKA SERVER
   # ==========================================
@@ -26,6 +71,7 @@ services:
   # ==========================================
   # API GATEWAY
   # ==========================================
+
   api-gateway:
     build:
       context: ./Backend/api-gateway
@@ -40,6 +86,14 @@ services:
       SPRING_APPLICATION_NAME: api-gateway
       SERVER_PORT: "8090"
 
+      # Marketplace
+      MARKETPLACE_URI: "lb://energy-marketplace-service"
+      MONITORING_URI: "lb://energy-monitoring-service"
+
+      # Keycloak
+      KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
+
+      # Eureka
       EUREKA_CLIENT_ENABLED: "true"
       EUREKA_CLIENT_REGISTER_WITH_EUREKA: "true"
       EUREKA_CLIENT_FETCH_REGISTRY: "true"
@@ -48,10 +102,12 @@ services:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "http://eureka-server:8761/eureka/"
 
     depends_on:
-      - eureka-server
+      eureka-server:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
 
     restart: unless-stopped
-
 
   # ==========================================
   # ENERGY MARKETPLACE SERVICE
@@ -69,6 +125,9 @@ services:
     environment:
       SPRING_APPLICATION_NAME: energy-marketplace-service
       SERVER_PORT: "8083"
+      # Only the Monitoring Feign client sends this service credential.
+      SPRING_APPLICATION_JSON: >-
+        {"spring.cloud.openfeign.client.config.energy-monitoring-service.defaultRequestHeaders.X-Monitoring-Key":["${MONITORING_SERVICE_KEY:?MONITORING_SERVICE_KEY is required}"]}
 
       # MongoDB Atlas
       MONGODB_URI: "${MONGODB_URI:?MONGODB_URI is required}"
@@ -128,11 +187,13 @@ services:
     container_name: energy-monitoring-service
 
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
 
     environment:
       SPRING_APPLICATION_NAME: energy-monitoring-service
       SERVER_PORT: "8082"
+      KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
+      MONITORING_SERVICE_KEY: "${MONITORING_SERVICE_KEY:?MONITORING_SERVICE_KEY is required}"
 
       # PostgreSQL
       DB_URL: "jdbc:postgresql://monitoring-postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}"
@@ -208,9 +269,11 @@ services:
       FLASK_DEBUG: "false"
       SECRET_KEY: "${RAG_SECRET_KEY:?RAG_SECRET_KEY is required}"
 
-      # Local development identity
-      DEV_AUTH_ENABLED: "${RAG_DEV_AUTH_ENABLED:-false}"
-      DEV_USER_ID: energyshare-dev-user
+      KEYCLOAK_ISSUER: "http://localhost:8180/realms/energyshare"
+      KEYCLOAK_AUDIENCE: energyshare-api
+      KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
+      MARKETPLACE_BASE_URL: "http://energy-marketplace-service:8083"
+      MONITORING_BASE_URL: "http://energy-monitoring-service:8082"
 
       # MySQL
       MYSQL_HOST: rag-mysql
@@ -222,6 +285,7 @@ services:
       # Ollama installed on Windows
       OLLAMA_BASE_URL: "${RAG_OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
       OLLAMA_MODEL: "${RAG_OLLAMA_MODEL:-llama3}"
+      OLLAMA_NUM_GPU: "${RAG_OLLAMA_NUM_GPU:-0}"
 
       # Hugging Face embeddings cache
       HF_HOME: /app/.cache/huggingface
@@ -244,9 +308,9 @@ services:
       - rag-huggingface-cache:/app/.cache/huggingface
 
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5006/health/db', timeout=5)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5006/health/ready', timeout=25)"]
       interval: 15s
-      timeout: 10s
+      timeout: 30s
       retries: 5
       start_period: 5m
 
@@ -257,6 +321,7 @@ services:
 # PERSISTENT VOLUMES
 # ==========================================
 volumes:
+  keycloak-postgres-data:
   monitoring-postgres-data:
   rag-mysql-data:
   rag-chroma-data:

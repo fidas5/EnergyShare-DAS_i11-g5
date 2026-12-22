@@ -1,26 +1,12 @@
+<!-- en fr ar -->
+Photovoltaic panels convert sunlight into electricity. Households declare their readings manually in the prototype.
+Les panneaux photovoltaïques transforment la lumière du soleil en électricité. Les foyers déclarent manuellement leurs relevés dans le prototype.
+تحوّل الألواح الكهروضوئية ضوء الشمس إلى كهرباء وتُدخل الأسر قراءاتها يدويًا في النموذج الأولي.
 
-Solar Energy and Household Consumption
+To calculate surplus in kWh, subtract consumption from production over the same period. A negative result indicates a deficit.
+Pour calculer le surplus en kWh, soustraire la consommation de la production sur la même période. Un résultat négatif indique un déficit.
+لحساب الفائض بالكيلوواط ساعة اطرح الاستهلاك من الإنتاج خلال الفترة نفسها. تشير النتيجة السالبة إلى عجز.
 
-Solar photovoltaic panels convert sunlight
-into electrical energy.
-
-A household may produce more electricity than
-it consumes during certain periods.
-
-Energy surplus can be estimated as:
-Surplus (kWh) = Production (kWh) - Consumption (kWh)
-
-When the result is negative, there is no positive
-surplus available.
-
-EnergyShare records household energy readings and
-calculates declared surplus values.
-
-These readings are provided by users in the initial
-prototype rather than collected from physical
-smart meters.
-
-Energy efficiency suggestions include shifting
-flexible electricity usage toward periods of
-higher solar production.
-    
+To improve solar self-consumption, schedule flexible electricity use when solar production is high.
+Pour améliorer l’autoconsommation, décaler les usages électriques flexibles vers les heures de forte production solaire.
+لتحسين الاستهلاك الذاتي شغّل الأجهزة التي يمكن تأجيل استخدامها وقت ارتفاع الإنتاج الشمسي.

@@ -1,0 +1,516 @@
+{
+  "info": {
+    "name": "EnergyShare | RAG et Marketplace",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Exécuter dans l’ordre avec une seule itération. Compare les réponses du chat aux données de Marketplace puis efface uniquement les conversations créées pour le test. Aucun changement dans Marketplace."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{"key": "token", "value": "{{access_token}}", "type": "string"}]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:5006",
+      "type": "string"
+    },
+    {
+      "key": "marketplaceUrl",
+      "value": "http://127.0.0.1:8083",
+      "type": "string"
+    },
+    {
+      "key": "zone",
+      "value": "Tunis",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Offres",
+      "description": "Comparer le nombre de résultats et la source. Les données peuvent évoluer entre les deux appels.",
+      "item": [
+        {
+          "name": "01 · Consulter Marketplace [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{marketplaceUrl}}/api/offers/available",
+              "host": [
+                "{{marketplaceUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "available"
+              ]
+            },
+            "header": [],
+            "description": "Consulter Marketplace. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Consulter Marketplace\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.be.an(\"array\");",
+                  "  pm.collectionVariables.set(\"ragTotal\", String(b.length));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "02 · Interroger le RAG [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Interroger le RAG. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Quelles sont les offres disponibles ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragIntegration\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Interroger le RAG\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragIntegration\", String(b.conversation_id));",
+                  "  pm.expect(b.sources).to.eql([\"Marketplace GET /api/offers/available\"]);",
+                  "  pm.expect(b.chunks_retrieved).to.eql(0);",
+                  "  pm.expect(b.answer.split(\"\\n\")[0]).to.match(new RegExp(\" : \" + pm.collectionVariables.get(\"ragTotal\") + \"$\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "03 · Supprimer la conversation de test [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragIntegration}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragIntegration}}"
+              ]
+            },
+            "header": [],
+            "description": "Supprimer la conversation de test. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragIntegration\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Supprimer la conversation de test\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragIntegration\")));",
+                  "  pm.collectionVariables.unset(\"ragIntegration\");",
+                  "  pm.collectionVariables.unset(\"ragTotal\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Demandes",
+      "description": "Comparer le nombre de résultats et la source. Les données peuvent évoluer entre les deux appels.",
+      "item": [
+        {
+          "name": "04 · Consulter Marketplace [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{marketplaceUrl}}/api/requests/available",
+              "host": [
+                "{{marketplaceUrl}}"
+              ],
+              "path": [
+                "api",
+                "requests",
+                "available"
+              ]
+            },
+            "header": [],
+            "description": "Consulter Marketplace. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Consulter Marketplace\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.be.an(\"array\");",
+                  "  pm.collectionVariables.set(\"ragTotal\", String(b.length));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "05 · Interroger le RAG [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Interroger le RAG. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Quelles sont les demandes ouvertes ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragIntegration\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Interroger le RAG\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragIntegration\", String(b.conversation_id));",
+                  "  pm.expect(b.sources).to.eql([\"Marketplace GET /api/requests/available\"]);",
+                  "  pm.expect(b.chunks_retrieved).to.eql(0);",
+                  "  pm.expect(b.answer.split(\"\\n\")[0]).to.match(new RegExp(\" : \" + pm.collectionVariables.get(\"ragTotal\") + \"$\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "06 · Supprimer la conversation de test [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragIntegration}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragIntegration}}"
+              ]
+            },
+            "header": [],
+            "description": "Supprimer la conversation de test. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragIntegration\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Supprimer la conversation de test\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragIntegration\")));",
+                  "  pm.collectionVariables.unset(\"ragIntegration\");",
+                  "  pm.collectionVariables.unset(\"ragTotal\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Offres par zone",
+      "description": "Comparer le nombre de résultats et la source. Les données peuvent évoluer entre les deux appels.",
+      "item": [
+        {
+          "name": "07 · Consulter Marketplace [200]",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{marketplaceUrl}}/api/offers/available?zone={{zone}}",
+              "host": [
+                "{{marketplaceUrl}}"
+              ],
+              "path": [
+                "api",
+                "offers",
+                "available"
+              ],
+              "query": [
+                {
+                  "key": "zone",
+                  "value": "{{zone}}"
+                }
+              ]
+            },
+            "header": [],
+            "description": "Consulter Marketplace. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Consulter Marketplace\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b).to.be.an(\"array\");",
+                  "  pm.collectionVariables.set(\"ragTotal\", String(b.length));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "08 · Interroger le RAG [200]",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "chat"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Interroger le RAG. Statut attendu 200.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Offres disponibles à {{zone}} ?\",\n  \"lang\": \"fr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"ragIntegration\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Interroger le RAG\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.be.a(\"number\").above(0);",
+                  "  pm.collectionVariables.set(\"ragIntegration\", String(b.conversation_id));",
+                  "  pm.expect(b.sources).to.eql([\"Marketplace GET /api/offers/available\"]);",
+                  "  pm.expect(b.chunks_retrieved).to.eql(0);",
+                  "  pm.expect(b.answer.split(\"\\n\")[0]).to.match(new RegExp(\" : \" + pm.collectionVariables.get(\"ragTotal\") + \"$\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "09 · Supprimer la conversation de test [200]",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/conversations/{{ragIntegration}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "conversations",
+                "{{ragIntegration}}"
+              ]
+            },
+            "header": [],
+            "description": "Supprimer la conversation de test. Statut attendu 200."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "[\"ragIntegration\"].forEach(function(k) {",
+                  "  const v = pm.collectionVariables.get(k);",
+                  "  if (!/^[1-9][0-9]*$/.test(String(v)) || String(pm.variables.get(k)) !== String(v)) {",
+                  "    pm.execution.skipRequest();",
+                  "    throw new Error(\"Identifiant absent ou masqué. Relancer le dossier depuis le début.\");",
+                  "  }",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", function () { pm.response.to.have.status(200); });",
+                  "pm.test(\"Supprimer la conversation de test\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.conversation_id).to.eql(Number(pm.collectionVariables.get(\"ragIntegration\")));",
+                  "  pm.collectionVariables.unset(\"ragIntegration\");",
+                  "  pm.collectionVariables.unset(\"ragTotal\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ]
+}

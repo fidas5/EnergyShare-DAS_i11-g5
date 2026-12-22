@@ -8,14 +8,12 @@ load_dotenv()
 
 
 class Config:
-    SECRET_KEY = os.getenv(
-        "SECRET_KEY", "development-secret"
-    )
+    SECRET_KEY = os.getenv("SECRET_KEY")
 
     SQLALCHEMY_DATABASE_URI = URL.create(
         drivername="mysql+pymysql",
         username=os.getenv("MYSQL_USER", "energyshare_rag"),
-        password=os.getenv("MYSQL_PASSWORD", "fida"),
+        password=os.getenv("MYSQL_PASSWORD"),
         host=os.getenv("MYSQL_HOST", "localhost"),
         port=int(os.getenv("MYSQL_PORT", "3306")),
         database=os.getenv(
