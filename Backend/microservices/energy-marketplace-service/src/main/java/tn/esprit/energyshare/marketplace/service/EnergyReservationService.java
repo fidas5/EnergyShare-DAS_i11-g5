@@ -35,12 +35,17 @@ public class EnergyReservationService {
 
     private final EnergyReservationRepository repository;
     private final MongoTemplate mongoTemplate;
+    private final HouseholdVerificationService households;
+    private final EnergyOfferService offers;
 
     public EnergyReservationService(
             EnergyReservationRepository repository,
-            MongoTemplate mongoTemplate) {
+            MongoTemplate mongoTemplate, EnergyOfferService offers,
+            HouseholdVerificationService households) {
+        this.offers = offers;
         this.repository = repository;
         this.mongoTemplate = mongoTemplate;
+        this.households = households;
     }
 
     @Transactional
@@ -60,7 +65,7 @@ public class EnergyReservationService {
         LocalDateTime now = LocalDateTime.now();
 
         EnergyOffer offer = mongoTemplate.findById(
-                dto.offerId(), EnergyOffer.class);
+                dto.offerId().trim(), EnergyOffer.class);
 
         if (offer == null) {
             throw new ResourceNotFoundException(
@@ -68,7 +73,7 @@ public class EnergyReservationService {
         }
 
         String buyer = dto.buyerHouseholdId().trim();
-        if (buyer.equals(offer.getSellerHouseholdId())) {
+        if (offer.getSellerHouseholdId() != null && buyer.equals(offer.getSellerHouseholdId().trim())) {
             throw new IllegalArgumentException(
                     "Cannot reserve your own offer");
         }
@@ -85,7 +90,10 @@ public class EnergyReservationService {
             expiresAt = offer.getEndTime();
         }
 
-        String requestId = dto.requestId();
+        households.verifyBuyer(buyer, offer.getZone());
+        households.verifySeller(offer.getSellerHouseholdId(), offer.getZone(), offer.getPricePerKwh());
+
+        String requestId = dto.requestId() == null ? null : dto.requestId().trim();
 
         if (requestId != null && !requestId.isBlank()) {
 
@@ -148,9 +156,16 @@ public class EnergyReservationService {
             requestId = null;
         }
 
+        // A revised reading can reduce surplus after the offer was published.
+        // Any pending request change rolls back with this transaction on failure.
+        offers.verifyForReservation(offer);
+        if (!expiresAt.isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("Reservation expired during surplus verification");
+        }
+
         // Atomically reserve quantity on the offer.
         Query offerQuery = new Query(
-                Criteria.where("_id").is(dto.offerId())
+                Criteria.where("_id").is(offer.getId())
                         .and("status").is(OfferStatus.ACTIVE)
                         .and("remainingKwh").is(offer.getRemainingKwh())
                         .and("updatedAt").is(offer.getUpdatedAt())
@@ -172,7 +187,7 @@ public class EnergyReservationService {
         EnergyReservation reservation =
                 new EnergyReservation();
 
-        reservation.setOfferId(dto.offerId());
+        reservation.setOfferId(offer.getId());
         reservation.setSellerHouseholdId(offer.getSellerHouseholdId());
         reservation.setPricePerKwh(offer.getPricePerKwh());
         reservation.setRequestId(requestId);
@@ -197,11 +212,11 @@ public class EnergyReservationService {
     }
 
     public List<EnergyReservation> getByBuyer(String householdId) {
-        return repository.findByBuyerHouseholdId(householdId);
+        return repository.findByBuyerHouseholdId(householdId.trim());
     }
 
     public List<EnergyReservation> getBySeller(String householdId) {
-        return repository.findBySellerHouseholdId(householdId);
+        return repository.findBySellerHouseholdId(householdId.trim());
     }
 
     public List<EnergyReservation> getByOffer(String offerId) {

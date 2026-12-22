@@ -11,9 +11,10 @@ import tn.esprit.energyshare.monitoring.service.EnergyReadingService;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 
 @RestController
-@RequestMapping("/api/energy")
 public class EnergyReadingCrudController {
 
     private final EnergyReadingService service;
@@ -22,8 +23,14 @@ public class EnergyReadingCrudController {
         this.service = service;
     }
 
+    @GetMapping("/api/readings/health")
+    public Map<String, String> health(@Value("${server.port}") String port) {
+        return Map.of("service", "energy-monitoring-service", "instance", port,
+                "message", "Monitoring accessible via API Gateway");
+    }
+
     // CREATE READING
-    @PostMapping("/readings")
+    @PostMapping({"/api/energy/readings", "/api/readings"})
     public ResponseEntity<EnergyReading> create(
             @Valid @RequestBody EnergyReadingRequest request) {
 
@@ -35,14 +42,14 @@ public class EnergyReadingCrudController {
     }
 
     // GET READING BY ID
-    @GetMapping("/readings/{id}")
+    @GetMapping({"/api/energy/readings/{id}", "/api/readings/{id}"})
     public ResponseEntity<EnergyReading> get(@PathVariable Long id) {
 
         return ResponseEntity.ok(service.getById(id));
     }
 
     // UPDATE READING
-    @PutMapping("/readings/{id}")
+    @PutMapping({"/api/energy/readings/{id}", "/api/readings/{id}"})
     public ResponseEntity<EnergyReading> update(
             @PathVariable Long id,
             @Valid @RequestBody EnergyReadingRequest request) {
@@ -51,7 +58,7 @@ public class EnergyReadingCrudController {
     }
 
     // DELETE READING
-    @DeleteMapping("/readings/{id}")
+    @DeleteMapping({"/api/energy/readings/{id}", "/api/readings/{id}"})
     public ResponseEntity<Void> delete(@PathVariable Long id) {
 
         service.delete(id);
@@ -60,18 +67,18 @@ public class EnergyReadingCrudController {
     }
 
     // GET ALL READINGS
-    @GetMapping("/readings")
+    @GetMapping({"/api/energy/readings", "/api/readings"})
     public ResponseEntity<List<EnergyReading>> list() {
 
         return ResponseEntity.ok(service.getAll());
     }
 
     // GET READINGS BY HOUSEHOLD AND PERIOD
-    @GetMapping("/households/{householdId}/readings")
+    @GetMapping("/api/energy/households/{householdId}/readings")
     public ResponseEntity<List<EnergyReading>> listByHousehold(
             @PathVariable String householdId,
-            @RequestParam LocalDate from,
-            @RequestParam LocalDate to) {
+            @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to) {
 
         return ResponseEntity.ok(
                 service.getByHouseholdAndPeriod(householdId, from, to)

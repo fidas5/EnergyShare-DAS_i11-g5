@@ -1,8 +1,11 @@
 package tn.esprit.energyshare.marketplace;
 
+import tn.esprit.energyshare.marketplace.service.HouseholdVerificationService;
+
 import org.bson.Document;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tn.esprit.energyshare.marketplace.service.EnergyOfferService;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
@@ -52,7 +55,7 @@ class EnergyRequestCrudTest {
 
     @BeforeEach
     void setup() {
-        var service = new EnergyRequestService(requests, reservations, mongo);
+        var service = new EnergyRequestService(requests, reservations, mongo, mock(HouseholdVerificationService.class));
         mvc = MockMvcBuilders.standaloneSetup(new EnergyRequestController(service))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         request.setId("r1");
@@ -186,6 +189,7 @@ class EnergyRequestCrudTest {
         assertBlocked();
         EnergyOffer offer = new EnergyOffer();
         offer.setSellerHouseholdId("seller");
+        offer.setQuantityKwh(4.0);
         offer.setRemainingKwh(4.0);
         offer.setStatus(OfferStatus.ACTIVE);
         offer.setStartTime(request.getStartTime());
@@ -194,7 +198,7 @@ class EnergyRequestCrudTest {
         offer.setPricePerKwh(request.getMaxPrice());
         when(mongo.findById("o1", EnergyOffer.class)).thenReturn(offer);
         when(mongo.findById("r1", EnergyRequest.class)).thenReturn(request);
-        var service = new EnergyReservationService(reservations, mongo);
+        var service = new EnergyReservationService(reservations, mongo, mock(EnergyOfferService.class), mock(HouseholdVerificationService.class));
         var error = assertThrows(IllegalStateException.class, () -> service.createReservation(
                 new CreateReservationRequest("o1", "r1", "buyer", 1.0)));
         assertEquals("Request period has expired", error.getMessage());

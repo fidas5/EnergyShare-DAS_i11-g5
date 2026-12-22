@@ -12,31 +12,53 @@ import tn.esprit.energyshare.monitoring.repository.EnergyBalanceRepository;
 import tn.esprit.energyshare.monitoring.repository.EnergyReadingRepository;
 
 import java.time.LocalDate;
-import java.util.LinkedHashSet;
+import java.util.Optional;
 import java.util.List;
-import java.util.Set;
+
 
 @Service
 public class EnergyBalanceService {
 
+    private final HouseholdAccess access;
+
     private final EnergyBalanceRepository balanceRepository;
+
     private final EnergyReadingRepository readingRepository;
 
+    private final HouseholdVerificationService householdVerificationService;
+
+    // Injection par constructeur
     public EnergyBalanceService(
             EnergyBalanceRepository balanceRepository,
-            EnergyReadingRepository readingRepository) {
+            EnergyReadingRepository readingRepository,
+            HouseholdAccess access,
+            HouseholdVerificationService householdVerificationService) {
+
+        this.access = access;
         this.balanceRepository = balanceRepository;
         this.readingRepository = readingRepository;
+        this.householdVerificationService = householdVerificationService;
     }
 
-    // CREATE
+    // ==========================================
+    // CREATE - Créer un bilan énergétique
+    // ==========================================
+
     @Transactional
     public EnergyBalance createBalance(EnergyBalanceRequest request) {
 
-        validatePeriod(request.periodStart(), request.periodEnd());
+        // 1. Vérifier les droits d'accès
+        access.check(request.householdId());
+
+        // 2. Vérifier la période
+        validatePeriod(
+                request.periodStart(),
+                request.periodEnd()
+        );
 
         String householdId = request.householdId().trim();
 
+        // 3. Vérifier les doublons
         if (balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
                         householdId,
@@ -45,29 +67,39 @@ public class EnergyBalanceService {
                 .isPresent()) {
 
             throw conflict(
-                    "A balance already exists for this household and period");
+                    "A balance already exists for this household and period"
+            );
         }
 
+        // 4. Vérifier l'existence du foyer via OpenFeign
+        householdVerificationService.verifyHouseholdExists(householdId);
+
+        // 5. Calculer le bilan énergétique
         EnergyBalance balance = calculateBalance(
                 householdId,
                 request.periodStart(),
-                request.periodEnd());
+                request.periodEnd()
+        );
 
+        // 6. Enregistrer le bilan
         return balanceRepository.save(balance);
     }
 
     // READ : récupérer un bilan par son ID
     @Transactional(readOnly = true)
     public EnergyBalance getBalance(Long id) {
-        return balanceRepository.findById(id)
+        EnergyBalance balance = balanceRepository.findById(id)
                 .orElseThrow(() -> notFound(id));
+        access.check(balance.getHouseholdId());
+        return balance;
     }
 
     // READ : récupérer tous les bilans d'un foyer
     @Transactional(readOnly = true)
     public List<EnergyBalance> listBalances(String householdId) {
+        access.check(householdId);
         return balanceRepository
-                .findByHouseholdIdOrderByPeriodStartAsc(householdId);
+                .findByHouseholdIdOrderByPeriodStartAsc(householdId.trim());
     }
 
     // READ : rechercher un bilan pour une période
@@ -77,54 +109,85 @@ public class EnergyBalanceService {
             LocalDate from,
             LocalDate to) {
 
+        access.check(householdId);
         validatePeriod(from, to);
 
         return balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
-                        householdId, from, to)
-                .orElseGet(() -> calculateBalance(householdId, from, to));
+                        householdId.trim(), from, to)
+                .orElseGet(() -> calculateBalance(householdId.trim(), from, to));
     }
 
-    // UPDATE : recalculer et modifier un bilan existant
+    // ==========================================
+    // UPDATE - Recalculer et modifier un bilan
+    // ==========================================
+
     @Transactional
     public EnergyBalance updateBalance(
             Long id,
             EnergyBalanceRequest request) {
 
-        validatePeriod(request.periodStart(), request.periodEnd());
+        // 1. Vérifier les droits d'accès au foyer demandé
+        access.check(request.householdId());
 
+        // 2. Vérifier la période
+        validatePeriod(
+                request.periodStart(),
+                request.periodEnd()
+        );
+
+        // 3. Récupérer le bilan existant
         EnergyBalance balance = getBalance(id);
+
         String householdId = request.householdId().trim();
 
+        // 4. Rechercher un éventuel doublon
         var existing = balanceRepository
                 .findByHouseholdIdAndPeriodStartAndPeriodEnd(
                         householdId,
                         request.periodStart(),
-                        request.periodEnd());
+                        request.periodEnd()
+                );
 
-        // Vérifier qu'un autre bilan n'existe pas déjà
+        // 5. Vérifier qu'un autre bilan n'existe pas déjà
         if (existing.isPresent()) {
 
             Long existingId = existing.get().getId();
 
             if (existingId != null && !existingId.equals(id)) {
+
                 throw conflict(
-                        "A balance already exists for this household and period");
+                        "A balance already exists for this household and period"
+                );
             }
         }
 
+        // 6. Vérifier l'existence du foyer via OpenFeign
+        householdVerificationService.verifyHouseholdExists(householdId);
+
+        // 7. Recalculer le bilan énergétique
         EnergyBalance calculated = calculateBalance(
                 householdId,
                 request.periodStart(),
-                request.periodEnd());
+                request.periodEnd()
+        );
 
+        // 8. Actualiser les données
         balance.setHouseholdId(calculated.getHouseholdId());
         balance.setPeriodStart(calculated.getPeriodStart());
         balance.setPeriodEnd(calculated.getPeriodEnd());
-        balance.setTotalProductionKwh(calculated.getTotalProductionKwh());
-        balance.setTotalConsumptionKwh(calculated.getTotalConsumptionKwh());
+
+        balance.setTotalProductionKwh(
+                calculated.getTotalProductionKwh()
+        );
+
+        balance.setTotalConsumptionKwh(
+                calculated.getTotalConsumptionKwh()
+        );
+
         balance.setSurplusKwh(calculated.getSurplusKwh());
 
+        // 9. Enregistrer les modifications
         return balanceRepository.save(balance);
     }
 
@@ -140,15 +203,27 @@ public class EnergyBalanceService {
             LocalDate from,
             LocalDate to) {
 
-        List<EnergyReading> readings = readingRepository
-                .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                        householdId, from, to);
+        return compute(householdId, from, to).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Cannot create a balance without readings in the requested period"));
+    }
 
-        if (readings.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Cannot create a balance without readings in the requested period");
-        }
+    @Transactional(readOnly = true)
+    public double declaredSurplus(String householdId, LocalDate from, LocalDate to) {
+        access.check(householdId);
+        return internalSurplus(householdId, from, to);
+    }
+
+    @Transactional(readOnly = true)
+    public double internalSurplus(String householdId, LocalDate from, LocalDate to) {
+        validatePeriod(from, to);
+        return compute(householdId.trim(), from, to).map(EnergyBalance::getSurplusKwh).orElse(0.0);
+    }
+
+    private Optional<EnergyBalance> compute(String householdId, LocalDate from, LocalDate to) {
+        List<EnergyReading> readings = readingRepository
+                .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(householdId, from, to);
+        if (readings.isEmpty()) return Optional.empty();
 
         double production = readings.stream()
                 .mapToDouble(EnergyReading::getProductionKwh)
@@ -158,15 +233,18 @@ public class EnergyBalanceService {
                 .mapToDouble(EnergyReading::getConsumptionKwh)
                 .sum();
 
+        if (!Double.isFinite(production) || !Double.isFinite(consumption)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Energy total out of range");
+        }
         double surplus = Math.max(production - consumption, 0.0);
 
-        return new EnergyBalance(
+        return Optional.of(new EnergyBalance(
                 householdId,
                 from,
                 to,
                 production,
                 consumption,
-                surplus);
+                surplus));
     }
 
     // Appelée quand une EnergyReading change
@@ -175,60 +253,17 @@ public class EnergyBalanceService {
             String householdId,
             LocalDate readingDate) {
 
-        List<EnergyBalance> balances =
-                balanceRepository.findCoveringDate(householdId, readingDate);
-
-        refreshBalances(balances);
-    }
-
-    // Recalculer les bilans concernés par une modification ou suppression
-    @Transactional
-    public void refreshBalances(List<EnergyBalance> balances) {
-
-        Set<Long> uniqueIds = new LinkedHashSet<>();
-
-        for (EnergyBalance balance : balances) {
-            if (balance.getId() != null) {
-                uniqueIds.add(balance.getId());
-            }
-        }
-
-        for (Long balanceId : uniqueIds) {
-
-            EnergyBalance balance = balanceRepository.findById(balanceId)
-                    .orElse(null);
-
-            if (balance == null) {
-                continue;
-            }
-
-            List<EnergyReading> readings = readingRepository
-                    .findByHouseholdIdAndReadingDateBetweenOrderByReadingDateAsc(
-                            balance.getHouseholdId(),
-                            balance.getPeriodStart(),
-                            balance.getPeriodEnd());
-
-            if (readings.isEmpty()) {
-                balanceRepository.delete(balance);
-                continue;
-            }
-
-            double production = readings.stream()
-                    .mapToDouble(EnergyReading::getProductionKwh)
-                    .sum();
-
-            double consumption = readings.stream()
-                    .mapToDouble(EnergyReading::getConsumptionKwh)
-                    .sum();
-
-            balance.setTotalProductionKwh(production);
-            balance.setTotalConsumptionKwh(consumption);
-            balance.setSurplusKwh(
-                    Math.max(production - consumption, 0.0));
+        for (EnergyBalance balance : balanceRepository.findCoveringDate(householdId, readingDate)) {
+            // The balances are managed by JPA in the same transaction as the changed reading.
+            compute(householdId, balance.getPeriodStart(), balance.getPeriodEnd())
+                    .ifPresentOrElse(updated -> {
+                        balance.setTotalProductionKwh(updated.getTotalProductionKwh());
+                        balance.setTotalConsumptionKwh(updated.getTotalConsumptionKwh());
+                        balance.setSurplusKwh(updated.getSurplusKwh());
+                    }, () -> balanceRepository.delete(balance));
         }
     }
 
-    // VALIDATION : vérifier les dates
     private static void validatePeriod(LocalDate from, LocalDate to) {
 
         if (from == null || to == null || from.isAfter(to)) {

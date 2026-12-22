@@ -1,5 +1,7 @@
 package tn.esprit.energyshare.marketplace;
 
+import tn.esprit.energyshare.marketplace.service.HouseholdVerificationService;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
@@ -35,13 +37,13 @@ class EnergyOfferCrudTest {
     private final MongoTemplate mongo = mock(MongoTemplate.class);
     private final MonitoringVerificationService monitoring = mock(MonitoringVerificationService.class);
     private final EnergyOffer offer = new EnergyOffer();
-    private final LocalDateTime start = LocalDateTime.now().plusDays(1).withNano(0);
+    private final LocalDateTime start = LocalDateTime.now().plusDays(1).toLocalDate().atTime(8, 0);
     private final LocalDateTime end = start.plusHours(3);
     private MockMvc mvc;
 
     @BeforeEach
     void setup() {
-        var service = new EnergyOfferService(offers, reservations, mongo, monitoring);
+        var service = new EnergyOfferService(offers, reservations, mongo, monitoring, mock(HouseholdVerificationService.class));
         mvc = MockMvcBuilders.standaloneSetup(new EnergyOfferController(service))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
         offer.setId("abc");
@@ -70,6 +72,27 @@ class EnergyOfferCrudTest {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.remainingKwh").value(6.0))
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
         verify(monitoring).verifySurplus("seller", 6, start, end);
+    }
+
+    @Test
+    void splitsEnergyAcrossDaysWithoutCountingMidnightTwice() {
+        var service = new EnergyOfferService(offers, reservations, mongo, monitoring, mock(HouseholdVerificationService.class));
+        var midnight = start.toLocalDate().plusDays(1).atStartOfDay();
+        service.createOffer(new tn.esprit.energyshare.marketplace.dto.CreateOfferRequest(
+                "seller", 6.0, BigDecimal.ONE, "Ariana", midnight.minusHours(1), midnight.plusHours(2)));
+        verify(monitoring).verifySurplus("seller", 2, midnight.minusHours(1), midnight);
+        verify(monitoring).verifySurplus("seller", 4, midnight, midnight.plusHours(2));
+        verifyNoMoreInteractions(monitoring);
+    }
+
+    @Test
+    void rejectsUnstorablePricesAndSubMillisecondPeriodsBeforeMonitoring() throws Exception {
+        for (String json : List.of(body(true).replace("0.25", "123456789012345678901234567890123456"),
+                body(true).replace(start.toString(), start + ":00.000001"))) {
+            mvc.perform(post("/api/offers").contentType(MediaType.APPLICATION_JSON).content(json))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").exists());
+        }
+        verifyNoInteractions(monitoring, mongo);
     }
 
     @Test

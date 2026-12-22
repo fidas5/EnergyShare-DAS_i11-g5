@@ -71,6 +71,7 @@ public class MonitoringVerificationService {
         if (response == null
                 || response.surplusKwh() == null
                 || !sellerHouseholdId.equals(response.householdId())
+                || !startTime.equals(response.startTime()) || !endTime.equals(response.endTime())
                 || !Double.isFinite(response.surplusKwh())
                 || response.surplusKwh() < 0) {
 

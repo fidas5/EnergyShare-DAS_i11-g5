@@ -1,7 +1,10 @@
 package tn.esprit.energyshare.marketplace;
 
+import tn.esprit.energyshare.marketplace.service.HouseholdVerificationService;
+
 import com.mongodb.client.result.UpdateResult;
 import org.junit.jupiter.api.Test;
+import tn.esprit.energyshare.marketplace.service.EnergyOfferService;
 import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.convert.MongoCustomConversions;
@@ -51,9 +54,11 @@ class MarketplaceModelTest {
     void reservationCopiesSellerAndPriceFromOffer() {
         var mongo = mock(MongoTemplate.class);
         var repository = mock(EnergyReservationRepository.class);
-        var service = new EnergyReservationService(repository, mongo);
+        var service = new EnergyReservationService(repository, mongo, mock(EnergyOfferService.class), mock(HouseholdVerificationService.class));
         var offer = new EnergyOffer();
         offer.setSellerHouseholdId("seller");
+        offer.setId("offer");
+        offer.setQuantityKwh(4.0);
         offer.setRemainingKwh(4.0);
         offer.setZone("Ariana");
         offer.setPricePerKwh(new BigDecimal("0.300"));

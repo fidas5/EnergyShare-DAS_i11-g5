@@ -2,6 +2,8 @@ package tn.esprit.energyshare.monitoring.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.query.Param;
 import tn.esprit.energyshare.monitoring.entity.EnergyBalance;
 
@@ -18,11 +20,13 @@ public interface EnergyBalanceRepository
     Optional<EnergyBalance> findByHouseholdIdAndPeriodStartAndPeriodEnd(
             String householdId, LocalDate periodStart, LocalDate periodEnd);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select b from EnergyBalance b
             where b.householdId = :householdId
               and b.periodStart <= :readingDate
               and b.periodEnd >= :readingDate
+            order by b.id
             """)
     List<EnergyBalance> findCoveringDate(
             @Param("householdId") String householdId,

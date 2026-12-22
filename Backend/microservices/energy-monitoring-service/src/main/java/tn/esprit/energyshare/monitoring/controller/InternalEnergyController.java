@@ -21,6 +21,7 @@ public class InternalEnergyController {
         this.surplusService = surplusService;
     }
 
+    @io.swagger.v3.oas.annotations.Hidden
     @GetMapping("/surplus")
     public ResponseEntity<SurplusResponseDTO> getSurplus(
 
@@ -34,17 +35,6 @@ public class InternalEnergyController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
             LocalDateTime endTime
     ) {
-
-        if (householdId == null || householdId.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Household ID is required");
-        }
-
-        if (startTime == null || endTime == null
-                || !startTime.isBefore(endTime)) {
-            throw new IllegalArgumentException(
-                    "Invalid energy period");
-        }
 
         double surplus = surplusService.calculateAvailableSurplus(
                 householdId,
