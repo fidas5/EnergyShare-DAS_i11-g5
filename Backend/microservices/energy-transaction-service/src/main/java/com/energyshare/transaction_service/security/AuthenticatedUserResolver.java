@@ -1,24 +1,20 @@
 package com.energyshare.transaction_service.security;
 
 import com.energyshare.transaction_service.exception.ApiException;
+import java.util.Collection;
+import java.util.Map;
 import org.springframework.core.MethodParameter;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
-/**
- * Construit l'utilisateur courant a partir des en-tetes ajoutes par l'API Gateway apres validation du jeton :
- * X-User-Id (obligatoire), X-User-Role (ADMIN ou USER), X-Household-Id.
- * Absence de X-User-Id => 401.
- */
 @Component
 public class AuthenticatedUserResolver implements HandlerMethodArgumentResolver {
-
-    public static final String USER_ID = "X-User-Id";
-    public static final String USER_ROLE = "X-User-Role";
-    public static final String HOUSEHOLD_ID = "X-Household-Id";
 
     @Override
     public boolean supportsParameter(MethodParameter parameter) {
@@ -26,24 +22,60 @@ public class AuthenticatedUserResolver implements HandlerMethodArgumentResolver 
     }
 
     @Override
-    public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
-                                  NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
-        String rawUserId = webRequest.getHeader(USER_ID);
-        if (rawUserId == null || rawUserId.isBlank()) {
+    public Object resolveArgument(
+            MethodParameter parameter,
+            ModelAndViewContainer mavContainer,
+            NativeWebRequest webRequest,
+            WebDataBinderFactory binderFactory) {
+
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        if (!(authentication instanceof JwtAuthenticationToken jwtAuth)
+                || !authentication.isAuthenticated()) {
             throw ApiException.unauthorized("Authentification requise");
         }
-        Long userId = parse(rawUserId, USER_ID);
-        String rawHousehold = webRequest.getHeader(HOUSEHOLD_ID);
-        Long householdId = (rawHousehold == null || rawHousehold.isBlank()) ? null : parse(rawHousehold, HOUSEHOLD_ID);
-        boolean admin = "ADMIN".equalsIgnoreCase(webRequest.getHeader(USER_ROLE));
-        return new AuthenticatedUser(userId, householdId, admin);
+
+        Map<String, Object> claims = jwtAuth.getToken().getClaims();
+
+        // Identifiant utilisateur fourni directement par Keycloak
+        String userId = jwtAuth.getToken().getSubject();
+
+        if (userId == null || userId.isBlank()) {
+            throw ApiException.forbidden("Identifiant utilisateur Keycloak manquant : sub");
+        }
+
+        // L'identifiant du foyer reste numérique on l'attend pour le moment
+
+
+        boolean admin = false;
+        Object realmAccess = claims.get("realm_access");
+
+        if (realmAccess instanceof Map<?, ?> access
+                && access.get("roles") instanceof Collection<?> roles) {
+            admin = roles.contains("ADMIN");
+        }
+
+        return new AuthenticatedUser(userId, admin);
     }
 
-    private Long parse(String value, String header) {
+    private Long parseId(Object value, String claimName) {
+        if (value == null || value.toString().isBlank()) {
+            throw ApiException.forbidden(
+                    "Attribut Keycloak manquant : " + claimName);
+        }
+
         try {
-            return Long.valueOf(value.trim());
+            long id = Long.parseLong(value.toString());
+
+            if (id <= 0) {
+                throw new NumberFormatException();
+            }
+
+            return id;
         } catch (NumberFormatException e) {
-            throw ApiException.unauthorized("En-tête " + header + " invalide");
+            throw ApiException.forbidden(
+                    "Attribut Keycloak invalide : " + claimName);
         }
     }
 }

@@ -51,6 +51,7 @@ public class UserService {
         return repo.save(e);
     }
 
+
     public void delete(Long id) {
         repo.delete(findById(id));
     }

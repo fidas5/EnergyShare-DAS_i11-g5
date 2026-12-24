@@ -1,8 +1,19 @@
 package com.energyshare.transaction_service.client;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
-/** Reservation telle que renvoyee par GET /reservations/{id} du Marketplace Service (contrat suppose). */
-public record ReservationDto(Long id, Long buyerId, Long buyerHouseholdId, Long sellerId, Long sellerHouseholdId,
-                             BigDecimal energyKwh, BigDecimal pricePerKwh, String status) {
+/**
+ * Contrat réel renvoyé par Marketplace :
+ * GET /api/reservations/{id}/transaction
+ */
+public record ReservationDto(
+        String id,
+        String buyerHouseholdId,
+        String sellerHouseholdId,
+        BigDecimal energyKwh,
+        BigDecimal pricePerKwh,
+        String status,
+        LocalDateTime expiresAt
+) {
 }
