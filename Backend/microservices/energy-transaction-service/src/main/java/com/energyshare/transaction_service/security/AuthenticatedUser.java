@@ -1,5 +1,8 @@
 package com.energyshare.transaction_service.security;
 
-/** Utilisateur authentifie par l'API Gateway (identite transmise via les en-tetes X-User-*). */
-public record AuthenticatedUser(Long userId, Long householdId, boolean admin) {
+public record AuthenticatedUser(
+        String userId,
+        //on va attendre l'integration avec household pour prendre le householdId
+        boolean admin
+) {
 }

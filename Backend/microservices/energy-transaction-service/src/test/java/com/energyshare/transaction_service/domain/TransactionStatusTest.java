@@ -25,10 +25,20 @@ class TransactionStatusTest {
 
     @Test
     void changeStatusSetsTimestampAndRejectsInvalid() {
-        Transaction tx = Transaction.create(1L, 10L, 100L, 20L, 200L,
-                new BigDecimal("10"), new BigDecimal("0.25"), new BigDecimal("2.50"));
+        Transaction tx = Transaction.create(
+                "1",
+                10L,
+                100L,
+                200L,
+                new BigDecimal("10"),
+                new BigDecimal("0.25"),
+                new BigDecimal("2.50")
+        );
+
         tx.changeStatus(TransactionStatus.PAID);
+
         assertThat(tx.getPaidAt()).isNotNull();
+
         assertThatThrownBy(() -> tx.changeStatus(TransactionStatus.PENDING_PAYMENT))
                 .isInstanceOf(ApiException.class);
     }
