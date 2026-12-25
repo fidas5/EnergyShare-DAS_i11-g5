@@ -36,7 +36,8 @@ public class TransactionHistory {
     @Column(nullable = false, length = 20)
     private TransactionStatus toStatus;
 
-    private Long changedBy;
+    @Column(length = 36)
+    private String changedBy;
 
     @Column(length = 255)
     private String reason;
@@ -45,7 +46,7 @@ public class TransactionHistory {
     private Instant changedAt;
 
     public static TransactionHistory of(Long transactionId, TransactionStatus from, TransactionStatus to,
-                                        Long changedBy, String reason) {
+                                        String changedBy, String reason) {
         TransactionHistory h = new TransactionHistory();
         h.transactionId = transactionId;
         h.fromStatus = from;

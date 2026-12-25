@@ -31,17 +31,21 @@ public class Transaction {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
-    private Long reservationId;
+    /** Identifiant MongoDB de la réservation. */
+    @Column(nullable = false, length = 64, unique = true)
+    private String reservationId;
+
+    /** Utilisateur ayant initié la transaction côté acheteur. */
+    @Column(nullable = false, length = 36)
+    private String buyerId;
 
     @Column(nullable = false)
-    private Long buyerId;
-
     private Long buyerHouseholdId;
 
-    @Column(nullable = false)
+    /** Marketplace fournit le foyer vendeur, pas son identifiant utilisateur. */
     private Long sellerId;
 
+    @Column(nullable = false)
     private Long sellerHouseholdId;
 
     @Column(nullable = false, precision = 12, scale = 3)
@@ -67,18 +71,22 @@ public class Transaction {
     private Instant completedAt;
     private Instant cancelledAt;
 
-    /** Verrou optimiste : evite deux paiements / annulations concurrents. */
     @Version
     private Long version;
 
-    public static Transaction create(Long reservationId, Long buyerId, Long buyerHouseholdId,
-                                     Long sellerId, Long sellerHouseholdId,
-                                     BigDecimal energyKwh, BigDecimal pricePerKwh, BigDecimal totalAmount) {
+    public static Transaction create(
+            String reservationId,
+            String buyerId,
+            Long buyerHouseholdId,
+            Long sellerHouseholdId,
+            BigDecimal energyKwh,
+            BigDecimal pricePerKwh,
+            BigDecimal totalAmount) {
+
         Transaction t = new Transaction();
         t.reservationId = reservationId;
         t.buyerId = buyerId;
         t.buyerHouseholdId = buyerHouseholdId;
-        t.sellerId = sellerId;
         t.sellerHouseholdId = sellerHouseholdId;
         t.energyKwh = energyKwh;
         t.pricePerKwh = pricePerKwh;
@@ -89,27 +97,36 @@ public class Transaction {
         return t;
     }
 
-    /** Applique une transition de statut ; 409 si elle n'est pas autorisee. */
     public void changeStatus(TransactionStatus target) {
         if (!status.canTransitionTo(target)) {
-            throw ApiException.conflict("Transition impossible : " + status + " -> " + target);
+            throw ApiException.conflict(
+                    "Transition impossible : " + status + " -> " + target);
         }
+
         Instant now = Instant.now();
         this.status = target;
         this.updatedAt = now;
+
         switch (target) {
             case PAID -> this.paidAt = now;
             case COMPLETED -> this.completedAt = now;
             case CANCELLED -> this.cancelledAt = now;
-            default -> { }
+            default -> {
+            }
         }
     }
 
-    public boolean isBuyer(Long userId) {
-        return buyerId.equals(userId);
+    public boolean isBuyer(String userId) {
+        return buyerId != null && buyerId.equals(userId);
     }
 
-    public boolean isSeller(Long userId) {
-        return sellerId.equals(userId);
+    public boolean belongsToHousehold(Long householdId) {
+        return householdId != null
+                && (householdId.equals(buyerHouseholdId)
+                || householdId.equals(sellerHouseholdId));
+    }
+
+    public boolean isSellerHousehold(Long householdId) {
+        return householdId != null && householdId.equals(sellerHouseholdId);
     }
 }
