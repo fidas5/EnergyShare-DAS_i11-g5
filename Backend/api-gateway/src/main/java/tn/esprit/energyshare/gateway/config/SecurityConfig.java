@@ -59,7 +59,8 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/monitoring/v3/api-docs",
                                 "/marketplace/v3/api-docs",
-                                "/transaction/v3/api-docs"
+                                "/transaction/v3/api-docs",
+                                "/user-household/v3/api-docs"   // AJOUT : Swagger User & Household
                         ).permitAll()
 
                         // ==========================================
@@ -103,7 +104,8 @@ public class SecurityConfig {
 
                         .pathMatchers(
                                 "/api/users/**",
-                                "/api/households/**"
+                                "/api/households/**",
+                                "/api/solar-installations/**"   // AJOUT : installations solaires
                         ).hasRole("ADMIN")
 
                         // ==========================================
