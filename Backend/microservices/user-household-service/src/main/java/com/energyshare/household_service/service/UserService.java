@@ -50,6 +50,13 @@ public class UserService {
         e.setHouseholdId(in.getHouseholdId());
         return repo.save(e);
     }
+    public User findByKeycloakId(String keycloakId) {
+        return repo.findByKeycloakId(keycloakId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "User not found for Keycloak ID: " + keycloakId
+                ));
+    }
 
 
     public void delete(Long id) {
