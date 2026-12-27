@@ -110,6 +110,45 @@ services:
     restart: unless-stopped
 
   # ==========================================
+  # USER & HOUSEHOLD SERVICE
+  # ==========================================
+  household-postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: household_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${HOUSEHOLD_DB_PASSWORD:-postgres}"
+    volumes:
+      - household-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "household_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  user-household-service:
+    build:
+      context: ./Backend/microservices/user-household-service
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      DB_URL: "jdbc:postgresql://household-postgres:5432/household_db"
+      DB_USERNAME: postgres
+      DB_PASSWORD: "${HOUSEHOLD_DB_PASSWORD:-postgres}"
+      EUREKA_SERVER_URL: "http://eureka-server:8761/eureka/"
+      EUREKA_INSTANCE_HOSTNAME: user-household-service
+      KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
+    depends_on:
+      household-postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ==========================================
   # ENERGY MARKETPLACE SERVICE
   # ==========================================
   energy-marketplace-service:
@@ -322,6 +361,7 @@ services:
 # ==========================================
 volumes:
   keycloak-postgres-data:
+  household-postgres-data:
   monitoring-postgres-data:
   rag-mysql-data:
   rag-chroma-data:
