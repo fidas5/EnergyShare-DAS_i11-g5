@@ -27,7 +27,7 @@ class TransactionStatusTest {
     void changeStatusSetsTimestampAndRejectsInvalid() {
         Transaction tx = Transaction.create(
                 "1",
-                10L,
+                "keycloak-user-10",
                 100L,
                 200L,
                 new BigDecimal("10"),

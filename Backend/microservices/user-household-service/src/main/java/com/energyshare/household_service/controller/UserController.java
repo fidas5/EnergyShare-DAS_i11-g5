@@ -34,7 +34,11 @@ public class UserController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public User create(@Valid @RequestBody User u) {
+    public User create(
+            @Valid @RequestBody User u,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        u.setKeycloakId(jwt.getSubject());
         return service.create(u);
     }
 
