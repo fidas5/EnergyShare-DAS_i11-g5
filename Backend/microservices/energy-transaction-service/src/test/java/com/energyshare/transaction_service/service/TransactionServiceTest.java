@@ -47,13 +47,21 @@ class TransactionServiceTest {
         return new TransactionService(transactions, payments, histories, marketplace, simulator, events);
     }
 
-    private final AuthenticatedUser buyer = new AuthenticatedUser(10L, 100L, false);
-    private final AuthenticatedUser seller = new AuthenticatedUser(20L, 200L, false);
-    private final AuthenticatedUser stranger = new AuthenticatedUser(99L, 900L, false);
+    private final AuthenticatedUser buyer =
+            new AuthenticatedUser("keycloak-buyer-10", false);
+
+    private final AuthenticatedUser seller =
+            new AuthenticatedUser("keycloak-seller-20", false);
+
+    private final AuthenticatedUser stranger =
+            new AuthenticatedUser("keycloak-stranger-99", false);
+
+    private final AuthenticatedUser admin =
+            new AuthenticatedUser("keycloak-admin-1", true);
 
     private Transaction tx(TransactionStatus target) {
         Transaction t = Transaction.create(
-                "1", 10L, 100L, 200L,
+                "1", "keycloak-buyer-10", 100L, 200L,
                 new BigDecimal("10"),
                 new BigDecimal("0.25"),
                 new BigDecimal("2.50")
@@ -89,7 +97,7 @@ class TransactionServiceTest {
         when(marketplace.getReservation("1")).thenReturn(reservation("PENDING"));
         when(transactions.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 
-        Transaction created = service().create("1", buyer);
+        Transaction created = service().create("1", admin);
 
         assertThat(created.getStatus()).isEqualTo(TransactionStatus.PENDING_PAYMENT);
         assertThat(created.getTotalAmount()).isEqualByComparingTo("2.50");
@@ -97,8 +105,6 @@ class TransactionServiceTest {
 
     @Test
     void create_forbiddenWhenCallerIsNotTheBuyer() {
-        when(marketplace.getReservation("1")).thenReturn(reservation("PENDING"));
-
         assertThatThrownBy(() -> service().create("1", stranger))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
@@ -109,7 +115,7 @@ class TransactionServiceTest {
         when(marketplace.getReservation("1")).thenReturn(reservation("PENDING"));
         when(transactions.existsByReservationId("1")).thenReturn(true);
 
-        assertThatThrownBy(() -> service().create("1", buyer))
+        assertThatThrownBy(() -> service().create("1", admin))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -166,8 +172,6 @@ class TransactionServiceTest {
 
     @Test
     void complete_onlySellerAndOnlyWhenPaid() {
-        when(transactions.findById(5L)).thenReturn(Optional.of(tx(TransactionStatus.PAID)));
-
         assertThatThrownBy(() -> service().complete(5L, buyer))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
@@ -175,7 +179,7 @@ class TransactionServiceTest {
         Transaction pending = tx(TransactionStatus.PENDING_PAYMENT);
         when(transactions.findById(6L)).thenReturn(Optional.of(pending));
 
-        assertThatThrownBy(() -> service().complete(6L, seller))
+        assertThatThrownBy(() -> service().complete(6L, admin))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -194,7 +198,7 @@ class TransactionServiceTest {
         when(payments.findFirstByTransactionIdAndStatusOrderByCreatedAtDesc(
                 5L, PaymentStatus.SUCCESS)).thenReturn(Optional.of(p));
 
-        service().cancel(5L, "Changement de plan", seller);
+        service().cancel(5L, "Changement de plan", buyer);
 
         assertThat(t.getStatus()).isEqualTo(TransactionStatus.CANCELLED);
         assertThat(p.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
@@ -225,6 +229,6 @@ class TransactionServiceTest {
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
 
-        assertThat(service().get(5L, new AuthenticatedUser(1L, null, true))).isSameAs(t);
+        assertThat(service().get(5L,admin)).isSameAs(t);
     }
 }

@@ -28,12 +28,32 @@ public class UserService {
 
     public User create(User u) {
         u.setId(null);
-        if (repo.existsByEmail(u.getEmail())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already used");
+
+        if (u.getKeycloakId() == null || u.getKeycloakId().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Keycloak ID is required"
+            );
         }
+
+        if (repo.findByKeycloakId(u.getKeycloakId()).isPresent()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "A profile already exists for this Keycloak account"
+            );
+        }
+
+        if (repo.existsByEmail(u.getEmail())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Email already used"
+            );
+        }
+
         if (u.getHouseholdId() != null) {
             householdService.findById(u.getHouseholdId());
         }
+
         return repo.save(u);
     }
 
@@ -49,6 +69,13 @@ public class UserService {
         e.setRole(in.getRole());
         e.setHouseholdId(in.getHouseholdId());
         return repo.save(e);
+    }
+    public User findByKeycloakId(String keycloakId) {
+        return repo.findByKeycloakId(keycloakId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "User not found for Keycloak ID: " + keycloakId
+                ));
     }
 
 
