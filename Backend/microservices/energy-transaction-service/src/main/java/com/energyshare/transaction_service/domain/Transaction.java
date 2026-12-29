@@ -42,8 +42,9 @@ public class Transaction {
     @Column(nullable = false)
     private Long buyerHouseholdId;
 
-    /** Marketplace fournit le foyer vendeur, pas son identifiant utilisateur. */
-    private Long sellerId;
+    // A separate column preserves any legacy numeric seller_id.
+    @Column(name = "seller_subject")
+    private String sellerId;
 
     @Column(nullable = false)
     private Long sellerHouseholdId;
@@ -77,6 +78,7 @@ public class Transaction {
     public static Transaction create(
             String reservationId,
             String buyerId,
+            String sellerId,
             Long buyerHouseholdId,
             Long sellerHouseholdId,
             BigDecimal energyKwh,
@@ -86,6 +88,7 @@ public class Transaction {
         Transaction t = new Transaction();
         t.reservationId = reservationId;
         t.buyerId = buyerId;
+        t.sellerId = sellerId;
         t.buyerHouseholdId = buyerHouseholdId;
         t.sellerHouseholdId = sellerHouseholdId;
         t.energyKwh = energyKwh;

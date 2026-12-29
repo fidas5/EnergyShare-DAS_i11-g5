@@ -5,6 +5,8 @@ import com.energyshare.transaction_service.exception.ApiException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import java.time.Duration;
@@ -42,9 +44,19 @@ public class MarketplaceClient {
 
     public ReservationDto getReservation(String reservationId) {
         try {
+            if (!(SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken jwt)) {
+                throw ApiException.unauthorized("Authentification requise");
+            }
             ReservationDto reservation = restClient.get()
                     .uri("/reservations/{id}/transaction", reservationId)
+                    .headers(headers -> headers.setBearerAuth(jwt.getToken().getTokenValue()))
                     .retrieve()
+                    .onStatus(status -> status.value() == 403, (request, response) -> {
+                        throw ApiException.forbidden("Accès à la réservation refusé");
+                    })
+                    .onStatus(status -> status.value() == 409, (request, response) -> {
+                        throw ApiException.conflict("Réservation expirée ou indisponible");
+                    })
                     .onStatus(
                             status -> status.value() == 404,
                             (request, response) -> {

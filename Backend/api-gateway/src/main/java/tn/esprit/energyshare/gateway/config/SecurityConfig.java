@@ -48,6 +48,8 @@ public class SecurityConfig {
                         .pathMatchers("/actuator/health")
                         .permitAll()
 
+                        .pathMatchers(HttpMethod.GET, "/ready").permitAll()
+
                         // ==========================================
                         // 2. SWAGGER - LOCAL DEVELOPMENT
                         // ==========================================
@@ -93,6 +95,7 @@ public class SecurityConfig {
 
                         // ==========================================
                         // 5. USER & HOUSEHOLD SERVICE
+                        .pathMatchers(HttpMethod.POST, "/api/users").hasAnyRole("USER", "ADMIN")
                         // ==========================================
 
                         .pathMatchers(

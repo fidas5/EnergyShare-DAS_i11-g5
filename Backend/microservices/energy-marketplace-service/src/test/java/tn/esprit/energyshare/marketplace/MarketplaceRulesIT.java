@@ -77,6 +77,26 @@ class MarketplaceRulesIT extends MarketplaceMongoTest {
     }
 
     @Test
+    void refundRestoresSoldEnergyOnceAndReopensTheOffer() {
+        try (var ctx = instance(Services.class)) {
+            var offers = ctx.getBean(EnergyOfferService.class);
+            var reservations = ctx.getBean(EnergyReservationService.class);
+            var listing = offers.createOffer(offer("seller", 5, "0.3"));
+            var reservation = reservations.createReservation(
+                    new CreateReservationRequest(listing.getId(), null, "buyer", 5.0));
+            reservations.confirmReservation(reservation.getId());
+            assertEquals(OfferStatus.COMPLETED, offers.getOfferById(listing.getId()).getStatus());
+            assertThrows(IllegalStateException.class, () -> reservations.cancelReservation(reservation.getId()));
+            reservations.cancelFromTransaction(reservation.getId());
+            reservations.cancelFromTransaction(reservation.getId());
+            var restored = offers.getOfferById(listing.getId());
+            assertEquals(OfferStatus.ACTIVE, restored.getStatus());
+            assertEquals(5.0, restored.getRemainingKwh());
+            assertEquals(0.0, restored.getConfirmedKwh());
+        }
+    }
+
+    @Test
     void reservedAndSoldEnergyStillCounts() {
         try (var ctx = instance(Services.class)) {
             var offers = ctx.getBean(EnergyOfferService.class);

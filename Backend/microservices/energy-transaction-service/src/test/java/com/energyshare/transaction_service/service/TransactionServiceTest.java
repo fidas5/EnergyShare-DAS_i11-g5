@@ -61,7 +61,7 @@ class TransactionServiceTest {
 
     private Transaction tx(TransactionStatus target) {
         Transaction t = Transaction.create(
-                "1", "keycloak-buyer-10", 100L, 200L,
+                "1", "keycloak-buyer-10", "keycloak-seller-20", 100L, 200L,
                 new BigDecimal("10"),
                 new BigDecimal("0.25"),
                 new BigDecimal("2.50")
@@ -88,7 +88,7 @@ class TransactionServiceTest {
                 new BigDecimal("10"),
                 new BigDecimal("0.25"),
                 status,
-                null
+                null, "keycloak-buyer-10", "keycloak-seller-20"
         );
     }
 
@@ -97,7 +97,9 @@ class TransactionServiceTest {
         when(marketplace.getReservation("1")).thenReturn(reservation("PENDING"));
         when(transactions.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
 
-        Transaction created = service().create("1", admin);
+        Transaction created = service().create("1", buyer);
+        assertThat(created.getBuyerId()).isEqualTo(buyer.userId());
+        assertThat(created.getSellerId()).isEqualTo(seller.userId());
 
         assertThat(created.getStatus()).isEqualTo(TransactionStatus.PENDING_PAYMENT);
         assertThat(created.getTotalAmount()).isEqualByComparingTo("2.50");
@@ -105,6 +107,7 @@ class TransactionServiceTest {
 
     @Test
     void create_forbiddenWhenCallerIsNotTheBuyer() {
+        when(marketplace.getReservation("1")).thenReturn(reservation("PENDING"));
         assertThatThrownBy(() -> service().create("1", stranger))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
@@ -122,6 +125,7 @@ class TransactionServiceTest {
 
     @Test
     void pay_declinedStoresFailedPaymentAndReturns402() {
+        when(marketplace.getReservation("1")).thenReturn(reservation("PENDING"));
         Transaction t = tx(TransactionStatus.PENDING_PAYMENT);
         when(transactions.findById(5L)).thenReturn(Optional.of(t));
         when(simulator.processPayment(any(), any(), any()))
@@ -141,6 +145,7 @@ class TransactionServiceTest {
 
     @Test
     void pay_successMarksPaidAndPublishesConfirmedEvent() {
+        when(marketplace.getReservation("1")).thenReturn(reservation("PENDING"));
         Transaction t = tx(TransactionStatus.PENDING_PAYMENT);
         when(transactions.findById(5L)).thenReturn(Optional.of(t));
         when(simulator.processPayment(any(), any(), any()))
@@ -172,10 +177,12 @@ class TransactionServiceTest {
 
     @Test
     void complete_onlySellerAndOnlyWhenPaid() {
+        when(transactions.findById(5L)).thenReturn(Optional.of(tx(TransactionStatus.PAID)));
         assertThatThrownBy(() -> service().complete(5L, buyer))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
 
+        assertThat(service().complete(5L, seller).getStatus()).isEqualTo(TransactionStatus.COMPLETED);
         Transaction pending = tx(TransactionStatus.PENDING_PAYMENT);
         when(transactions.findById(6L)).thenReturn(Optional.of(pending));
 

@@ -3,6 +3,7 @@ package tn.esprit.energyshare.marketplace.controller;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
 import tn.esprit.energyshare.marketplace.dto.CreateOfferRequest;
 import tn.esprit.energyshare.marketplace.dto.UpdateOfferRequest;
 import tn.esprit.energyshare.marketplace.entity.EnergyOffer;
@@ -24,6 +25,7 @@ public class EnergyOfferController {
 
     // POST /api/offers
     @PostMapping
+    @PreAuthorize("@marketAccess.member(#request.sellerHouseholdId())")
     public ResponseEntity<EnergyOffer> createOffer(
             @RequestBody CreateOfferRequest request
     ) {
@@ -36,6 +38,7 @@ public class EnergyOfferController {
 
     // GET /api/offers
     @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<EnergyOffer>> getAllOffers() {
         return ResponseEntity.ok(
                 service.getAllOffers()
@@ -43,6 +46,7 @@ public class EnergyOfferController {
     }
 
     @GetMapping("/household/{householdId}")
+    @PreAuthorize("@marketAccess.household(#householdId)")
     public List<EnergyOffer> getByHousehold(@PathVariable String householdId) {
         return service.getByHousehold(householdId);
     }
@@ -58,6 +62,7 @@ public class EnergyOfferController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("@marketAccess.offer(#id)")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancelOffer(@PathVariable String id) {
         service.cancelOffer(id);
@@ -65,6 +70,7 @@ public class EnergyOfferController {
 
     // GET /api/offers/{id}
     @GetMapping("/{id}")
+    @PreAuthorize("@marketAccess.offer(#id)")
     public ResponseEntity<EnergyOffer> getOfferById(
             @PathVariable String id
     ) {
@@ -75,6 +81,7 @@ public class EnergyOfferController {
 
     // PUT /api/offers/{id}
     @PutMapping("/{id}")
+    @PreAuthorize("@marketAccess.offer(#id)")
     public ResponseEntity<EnergyOffer> updateOffer(
             @PathVariable String id,
             @RequestBody UpdateOfferRequest request

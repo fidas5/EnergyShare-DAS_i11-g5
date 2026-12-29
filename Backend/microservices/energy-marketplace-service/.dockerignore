@@ -1,10 +1,4 @@
-
-.git
-.idea
-*.iml
-.env
-.env.*
-README.md
-target/classes
-target/test-classes
-target/original-*.jar
+**
+!target/
+target/*
+!target/energy-marketplace-service-*.jar

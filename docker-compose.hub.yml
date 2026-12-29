@@ -1,0 +1,18 @@
+# Combine with docker-compose.yml only when preparing a Docker Hub release.
+services:
+  frontend:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/energyshare-frontend:${ENERGYSHARE_TAG:-1.0}
+  eureka-server:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/energyshare-eureka:${ENERGYSHARE_TAG:-1.0}
+  api-gateway:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/energyshare-gateway:${ENERGYSHARE_TAG:-1.0}
+  user-household-service:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/energyshare-household:${ENERGYSHARE_TAG:-1.0}
+  energy-monitoring-service:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/energyshare-monitoring:${ENERGYSHARE_TAG:-1.0}
+  energy-marketplace-service:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/energyshare-marketplace:${ENERGYSHARE_TAG:-1.0}
+  transaction-service:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/energyshare-transaction:${ENERGYSHARE_TAG:-1.0}
+  rag-assistant-service:
+    image: ${DOCKERHUB_USERNAME:?Set DOCKERHUB_USERNAME}/energyshare-rag:${ENERGYSHARE_TAG:-1.0}

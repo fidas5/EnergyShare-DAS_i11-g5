@@ -19,6 +19,12 @@ public class EnergyOffer {
     @Id
     private String id;
 
+    private String sellerSubject;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getSellerSubject() { return sellerSubject; }
+    public void setSellerSubject(String subject) { this.sellerSubject = subject; }
+
     private String sellerHouseholdId;
 
     private Double quantityKwh;

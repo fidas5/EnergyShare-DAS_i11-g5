@@ -3,7 +3,6 @@ package tn.esprit.energyshare.gateway.controller;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.publisher.Mono;
@@ -13,10 +12,10 @@ import java.util.Map;
 @RestController
 public class FallbackController {
 
-    @GetMapping("/fallback/monitoring")
+    @RequestMapping("/fallback/monitoring")
     public Mono<ResponseEntity<Map<String, Object>>> monitoringFallback() {
 
-        return Mono.just(ResponseEntity.ok(Map.of(
+        return Mono.just(ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
                 "message", "Service Energy Monitoring temporairement indisponible",
                 "degraded", true
         )));
@@ -32,7 +31,7 @@ public class FallbackController {
                 "degraded", true
         )));
     }
-    @GetMapping("/fallback/transaction")
+    @RequestMapping("/fallback/transaction")
     public Mono<ResponseEntity<Map<String, Object>>> transactionFallback() {
 
         return Mono.just(ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(

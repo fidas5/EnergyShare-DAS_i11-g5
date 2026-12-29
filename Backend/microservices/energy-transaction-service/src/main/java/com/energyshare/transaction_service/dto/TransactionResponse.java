@@ -10,7 +10,7 @@ public record TransactionResponse(
         String reservationId,
         String buyerId,
         Long buyerHouseholdId,
-        Long sellerId,
+        String sellerId,
         Long sellerHouseholdId,
         BigDecimal energyKwh,
         BigDecimal pricePerKwh,

@@ -71,12 +71,17 @@ docker compose up -d --build rag-assistant-service
 
 ## Vérification
 
-Depuis le dossier du microservice, les tests isolés utilisent SQLite en mémoire. Laisser RAG_TEST_MYSQL_PORT vide pour éviter les écritures dans la base de test MySQL.
+Depuis le dossier du microservice, les tests isolés utilisent SQLite en mémoire. Laisser RAG_TEST_MYSQL_PORT vide pour éviter les écritures dans la base de test MySQL. Pour les tests en ligne, saisir un jeton d’accès Keycloak USER ou ADMIN valide, sans le préfixe Bearer. Le jeton reste dans la session de test.
 
 ```powershell
 .\venv\Scripts\python.exe -m unittest discover -s tests
-$env:RAG_LIVE = "1"
-.\venv\Scripts\python.exe -m unittest -v tests.test_live.LiveServices
+try {
+    $env:RAG_LIVE = "1"
+    $env:RAG_LIVE_TOKEN = Read-Host "Jeton Keycloak" -MaskInput
+    .\venv\Scripts\python.exe -m unittest -v tests.test_live.LiveServices
+} finally {
+    Remove-Item Env:RAG_LIVE_TOKEN, Env:RAG_LIVE -ErrorAction SilentlyContinue
+}
 $env:RAG_INFERENCE = "1"
 .\venv\Scripts\python.exe -m unittest -v tests.test_live.LiveInference
 ```

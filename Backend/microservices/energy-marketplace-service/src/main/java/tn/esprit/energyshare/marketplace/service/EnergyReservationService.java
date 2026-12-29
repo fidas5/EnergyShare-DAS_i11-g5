@@ -19,6 +19,7 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
+import tn.esprit.energyshare.marketplace.config.MarketAccess;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -192,6 +193,8 @@ public class EnergyReservationService {
         reservation.setPricePerKwh(offer.getPricePerKwh());
         reservation.setRequestId(requestId);
         reservation.setBuyerHouseholdId(buyer);
+        reservation.setBuyerSubject(MarketAccess.subject());
+        reservation.setSellerSubject(offer.getSellerSubject());
         reservation.setReservedKwh(dto.reservedKwh());
         reservation.setCreatedAt(now);
         reservation.setExpiresAt(expiresAt);
@@ -238,7 +241,8 @@ public class EnergyReservationService {
         }
         return new ReservationTransactionDTO(r.getId(), r.getBuyerHouseholdId(),
                 r.getSellerHouseholdId(), BigDecimal.valueOf(r.getReservedKwh()),
-                r.getPricePerKwh(), r.getStatus(), r.getExpiresAt());
+                r.getPricePerKwh(), r.getStatus(), r.getExpiresAt(),
+                r.getBuyerSubject(), r.getSellerSubject());
     }
 
     @Transactional
@@ -254,6 +258,33 @@ public class EnergyReservationService {
     @Transactional
     public EnergyReservation expireReservation(String id) {
         return resolve(id, ReservationStatus.EXPIRED);
+    }
+
+    // Only a TransactionCancelled event can undo an already paid reservation.
+    @Transactional
+    public void cancelFromTransaction(String id) {
+        EnergyReservation r = getById(id);
+        if (r.getStatus() == ReservationStatus.CANCELLED || r.getStatus() == ReservationStatus.EXPIRED) return;
+        if (r.getStatus() != ReservationStatus.CONFIRMED) {
+            resolve(id, ReservationStatus.CANCELLED);
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        var changed = mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(id)
+                        .and("status").is(ReservationStatus.CONFIRMED)),
+                new Update().set("status", ReservationStatus.CANCELLED).set("resolvedAt", now),
+                EnergyReservation.class);
+        if (changed.getModifiedCount() != 1) throw new IllegalStateException("Reservation changed concurrently");
+
+        EnergyOffer offer = offers.getOfferById(r.getOfferId());
+        double confirmed = offer.getConfirmedKwh() - r.getReservedKwh();
+        if (confirmed < -EPS) throw new IllegalStateException("Invalid confirmed quantity");
+        Update update = new Update().set("confirmedKwh", Math.max(0, confirmed));
+        if (offer.getStatus() == OfferStatus.COMPLETED) {
+            update.set("status", offer.getEndTime().isAfter(now) ? OfferStatus.ACTIVE : OfferStatus.EXPIRED);
+        }
+        mongoTemplate.updateFirst(Query.query(Criteria.where("_id").is(offer.getId())), update, EnergyOffer.class);
+        restoreEnergy(r, now);
     }
 
     private EnergyReservation resolve(String id, ReservationStatus target) {
