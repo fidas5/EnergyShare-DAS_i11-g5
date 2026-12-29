@@ -18,10 +18,19 @@ class LiveServices(unittest.TestCase):
             self.assertEqual(list_conversations(str(uuid4()), 1, 1).total, 0)
 
     def test_marketplace(self):
-        for query in ["Offres disponibles à Tunis ?", "Demandes ouvertes ?"]:
-            answer, source = marketplace_answer(query, "fr")
-            self.assertTrue(answer)
-            self.assertTrue(source.startswith("Marketplace GET"))
+        token = os.getenv("RAG_LIVE_TOKEN", "").strip()
+        if not token:
+            self.fail("Set RAG_LIVE_TOKEN to a current Keycloak access token (USER or ADMIN).")
+        app = create_app()
+        # Run the same authentication hook as the chat route without saving any messages.
+        with app.test_request_context("/api/ai/chat", method="POST",
+                                      headers={"Authorization": f"Bearer {token}"}):
+            if app.preprocess_request() is not None:
+                self.fail("RAG authentication failed. Check RAG_LIVE_TOKEN and Keycloak.")
+            for query in ["Offres disponibles à Tunis ?", "Demandes ouvertes ?"]:
+                answer, source = marketplace_answer(query, "fr")
+                self.assertTrue(answer)
+                self.assertTrue(source.startswith("Marketplace GET"))
 
     def test_monitoring(self):
         base = os.getenv("MONITORING_BASE_URL", "http://127.0.0.1:8082")

@@ -45,9 +45,6 @@ public class AuthenticatedUserResolver implements HandlerMethodArgumentResolver 
             throw ApiException.forbidden("Identifiant utilisateur Keycloak manquant : sub");
         }
 
-        // L'identifiant du foyer reste numérique on l'attend pour le moment
-
-
         boolean admin = false;
         Object realmAccess = claims.get("realm_access");
 
@@ -57,25 +54,5 @@ public class AuthenticatedUserResolver implements HandlerMethodArgumentResolver 
         }
 
         return new AuthenticatedUser(userId, admin);
-    }
-
-    private Long parseId(Object value, String claimName) {
-        if (value == null || value.toString().isBlank()) {
-            throw ApiException.forbidden(
-                    "Attribut Keycloak manquant : " + claimName);
-        }
-
-        try {
-            long id = Long.parseLong(value.toString());
-
-            if (id <= 0) {
-                throw new NumberFormatException();
-            }
-
-            return id;
-        } catch (NumberFormatException e) {
-            throw ApiException.forbidden(
-                    "Attribut Keycloak invalide : " + claimName);
-        }
     }
 }

@@ -35,7 +35,7 @@ def create_app(config=None):
         app,
         resources={
             r"/api/*": {
-                "origins": ["http://localhost:5173"]
+                "origins": [os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")]
             }
         }
     )

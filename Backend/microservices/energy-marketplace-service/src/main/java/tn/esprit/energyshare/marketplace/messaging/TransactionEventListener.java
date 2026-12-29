@@ -29,7 +29,7 @@ public class TransactionEventListener {
                         reservationService.confirmReservation(event.reservationId());
 
                 case "TransactionCancelled" ->
-                        reservationService.cancelReservation(event.reservationId());
+                        reservationService.cancelFromTransaction(event.reservationId());
 
                 default ->
                         log.warn("Unknown transaction event: {}", event.eventType());

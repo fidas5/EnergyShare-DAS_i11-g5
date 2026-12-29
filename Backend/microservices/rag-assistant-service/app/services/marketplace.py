@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 
 import httpx
+from flask import g, has_request_context
 
 
 class MarketplaceUnavailable(RuntimeError):
@@ -15,6 +16,7 @@ class MarketplaceUnavailable(RuntimeError):
 OFFER = re.compile(r"\b(?:offres?|offers?|(?:ال)?عروض|(?:ال)?عرض)\b", re.I)
 REQUEST = re.compile(r"\b(?:demandes?|requests?|(?:ال)?طلبات|(?:ال)?طلب)\b", re.I)
 LIVE = re.compile(
+    r"\bquelles\s+sont\s+les\s+(?:offres|demandes)\s+à\s+|"
     r"\b(?:disponibles?|actives?|ouvertes?|actuelles?|liste|affiche|montre|moins chères?"
     r"|combien|how many|كم|available|open|active|current|list|show|cheapest|(?:ال)?متاح(?:ة)?|اعرض|(?:ال)?مفتوحة)\b", re.I
 )
@@ -112,7 +114,9 @@ def marketplace_answer(question, lang):
                 "ar": "حدّد معايير بحث صالحة.",
                 "en": "Specify valid filters for this search."}[lang], None
     try:
-        response = httpx.get(base + path, params=params,
+        token = getattr(g, "access_token", None) if has_request_context() else None
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        response = httpx.get(base + path, params=params, headers=headers,
                              timeout=httpx.Timeout(5, connect=2), trust_env=False)
         response.raise_for_status()
         rows = response.json(parse_float=Decimal)

@@ -9,6 +9,7 @@ from app.services.marketplace import MarketplaceUnavailable, listing_query
 
 class MarketplaceTests(unittest.TestCase):
     def test_routing(self):
+        self.assertEqual(listing_query("Quelles sont les offres à Tunis ?"), ("offers", "Tunis"))
         self.assertIsNone(listing_query("Comment publier une offre disponible ?"))
         self.assertIsNone(listing_query("Which service checks available surplus for the marketplace?"))
         self.assertEqual(listing_query("Show available offers in Sidi Bou Said"), ("offers", "Sidi Bou Said"))

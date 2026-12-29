@@ -6,6 +6,7 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
+import tn.esprit.energyshare.marketplace.config.MarketAccess;
 import org.springframework.transaction.annotation.Transactional;
 
 import tn.esprit.energyshare.marketplace.dto.CreateOfferRequest;
@@ -91,6 +92,7 @@ public class EnergyOfferService {
         EnergyOffer offer = new EnergyOffer();
 
         offer.setSellerHouseholdId(sellerId);
+        offer.setSellerSubject(MarketAccess.subject());
 
         offer.setQuantityKwh(
                 request.quantityKwh()

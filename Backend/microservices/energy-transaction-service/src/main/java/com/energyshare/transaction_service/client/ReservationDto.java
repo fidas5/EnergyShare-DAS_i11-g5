@@ -14,6 +14,8 @@ public record ReservationDto(
         BigDecimal energyKwh,
         BigDecimal pricePerKwh,
         String status,
-        LocalDateTime expiresAt
+        LocalDateTime expiresAt,
+        String buyerSubject,
+        String sellerSubject
 ) {
 }

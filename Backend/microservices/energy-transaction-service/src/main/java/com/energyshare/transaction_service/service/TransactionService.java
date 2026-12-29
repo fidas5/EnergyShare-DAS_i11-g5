@@ -51,14 +51,14 @@ public class TransactionService {
     @Transactional
     public Transaction create(String reservationId, AuthenticatedUser user) {
 
-        // Temporairement, seul un ADMIN peut créer une transaction.
-        // Marketplace ne fournit pas encore le sub Keycloak de l'acheteur.
-        if (!user.admin()) {
-            throw ApiException.forbidden(
-                    "La création est temporairement réservée aux administrateurs");
-        }
-
         ReservationDto reservation = marketplace.getReservation(reservationId);
+        if (!reservationId.equals(reservation.id()) || reservation.buyerSubject() == null
+                || reservation.sellerSubject() == null || reservation.sellerSubject().isBlank()) {
+            throw ApiException.conflict("Réservation sans identité vérifiée. Recréez l'offre et la réservation.");
+        }
+        if (!user.admin() && !user.userId().equals(reservation.buyerSubject())) {
+            throw ApiException.forbidden("Seul l'acheteur peut initier la transaction");
+        }
 
         Long buyerHouseholdId = parseHouseholdId(
                 reservation.buyerHouseholdId());
@@ -95,7 +95,8 @@ public class TransactionService {
 
         Transaction tx = Transaction.create(
                 reservationId,
-                user.userId(),
+                reservation.buyerSubject(),
+                reservation.sellerSubject(),
                 buyerHouseholdId,
                 sellerHouseholdId,
                 reservation.energyKwh(),
@@ -140,7 +141,8 @@ public class TransactionService {
             // Un ADMIN peut consulter toutes les transactions.
             if (!user.admin()) {
                 predicates.add(
-                        cb.equal(root.get("buyerId"), user.userId()));
+                        cb.or(cb.equal(root.get("buyerId"), user.userId()),
+                              cb.equal(root.get("sellerId"), user.userId())));
             }
 
             if (status != null) {
@@ -188,6 +190,14 @@ public class TransactionService {
 
             throw ApiException.badRequest(
                     "cardToken est obligatoire pour un paiement par carte");
+        }
+
+        // Marketplace rejects expired or cancelled reservations before we charge the buyer.
+        ReservationDto current = marketplace.getReservation(tx.getReservationId());
+        if (!tx.getBuyerId().equals(current.buyerSubject()) || !RESERVATION_OPEN_STATUS.equals(current.status())
+                || tx.getEnergyKwh().compareTo(current.energyKwh()) != 0
+                || tx.getPricePerKwh().compareTo(current.pricePerKwh()) != 0) {
+            throw ApiException.conflict("Réservation modifiée ou indisponible");
         }
 
         PaymentResult result = paymentSimulator.processPayment(
@@ -250,14 +260,10 @@ public class TransactionService {
     @Transactional
     public Transaction complete(Long id, AuthenticatedUser user) {
 
-        // Temporairement, seul un ADMIN peut clôturer l'échange,
-        // car l'identité Keycloak du vendeur n'est pas disponible.
-        if (!user.admin()) {
-            throw ApiException.forbidden(
-                    "La clôture est temporairement réservée aux administrateurs");
-        }
-
         Transaction tx = find(id);
+        if (!user.admin() && !user.userId().equals(tx.getSellerId())) {
+            throw ApiException.forbidden("Seul le vendeur ou un administrateur peut clôturer");
+        }
 
         TransactionStatus previous = tx.getStatus();
 
@@ -385,7 +391,7 @@ public class TransactionService {
 
     private void assertCanView(Transaction tx, AuthenticatedUser user) {
 
-        if (user.admin() || tx.isBuyer(user.userId())) {
+        if (user.admin() || tx.isBuyer(user.userId()) || user.userId().equals(tx.getSellerId())) {
             return;
         }
 

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EnergyShare · Recette avant déploiement</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px;max-width:1050px;background:#f2f7f5;color:#193935;font:16px/1.5 system-ui}header{background:#074f45;color:white;padding:26px;border-radius:19px}h1,h2,p{margin:6px 0 12px}h1{font-size:28px}h2{font-size:21px;margin-top:28px}a{color:#096352;font-weight:700}header a{color:#c8fbac}article,aside,nav{padding:16px 20px;background:white;border-radius:15px;margin-top:12px;border:1px solid #d6e5df}nav{position:sticky;top:4px;box-shadow:0 3px 18px #1242;display:flex;align-items:center;gap:10px;flex-wrap:wrap}progress{accent-color:#09745d;flex:1;min-width:70px}button,select,textarea{font:inherit;border:1px solid #b6cdc5;border-radius:9px;padding:7px;background:white;color:inherit}button,select{cursor:pointer}button{font-size:14px}textarea{width:100%;margin-top:8px;font-size:14px;display:block}article>div{display:flex;gap:14px;justify-content:space-between;align-items:start}article[data-state=ok]{border-left:5px solid #18a374}article[data-state=ko]{border-left:5px solid #c74c28}article[data-state=blocked]{border-left:5px solid #f0ae45}strong{color:#0c7058}small{display:block;margin:8px 0}select{max-width:140px}section a{margin-right:12px}@media(max-width:620px){body{padding:10px}article>div{display:grid}nav{position:static}}@media print{nav{position:static}button,progress{display:none}body{font-size:11px;padding:0}header,header a{color:#133;background:white}article{break-inside:avoid;padding:8px}h2{break-after:avoid}textarea{border:0;padding:2px}}
+</style>
+<header>ENERGYSHARE &nbsp; / &nbsp; RECETTE FONCTIONNELLE
+<h1>Du relevé solaire au reçu</h1>
+<p>Fida · production et offre → Chayma · réservation et simulation → Admin · contrôle et clôture</p>
+<a href="http://localhost:5173/" target="_blank" rel="noopener">Ouvrir EnergyShare ↗</a></header>
+<nav><b id="count"></b><progress id="bar"></progress><button id="export">Exporter le bilan CSV</button><button onclick="window.print()">Imprimer / PDF</button><button id="clear">Réinitialiser</button></nav>
+<aside><b>Avant de commencer</b>
+<p>Ouvre l’application et cette fiche dans deux onglets. Utilise trois profils de navigateur séparés ou déconnecte-toi à chaque changement de compte. Deux onglets ordinaires partagent la session Keycloak. Aucun mot de passe ni JWT dans les notes.</p>
+<p>Commence par A pour contrôler la correction sans créer de données. B à F constituent le scénario complet. Utilise uniquement les comptes de démonstration. Le paiement est fictif. Une transaction terminée reste dans l’historique.</p>
+<p><b>Jeu d’essai.</b> Choisis un jour J sans relevé ni offre existante. Utilise la même date partout. Si aujourd’hui est déjà utilisé, attends le prochain jour disponible. Commence de préférence avant 20 h, heure de Tunis. Offre de 08 h à 23 h 50, demande de 10 h à 22 h. Termine chaque paiement avant l’expiration affichée. Pour un nouveau passage, ne modifie pas les anciens échanges.</p>
+<p>Repères historiques si la base locale est conservée • Fida = foyer 1, Chayma = foyer 2, transaction n° 1 = 4 kWh pour 1,20 DT, reçu REC-2026-000001. Note les nouvelles références dans les cases.</p>
+<small id="storage">Les résultats sont conservés dans ce navigateur si le stockage local est disponible. Exporte le bilan avant de fermer.</small><section id="links"></section></aside>
+<main></main>
+<aside><b>Décision avant déploiement</b><p>Valide chaque ligne sur la version candidate. Tout accès au mauvais foyer, montant incorrect, double paiement, erreur 500 ou parcours bloqué impose une correction et un nouveau passage. Note le compte, la page, la date, l’action et le résultat observé. Une ligne non exécutée reste à vérifier.</p></aside>
+<script>
+const plan=[
+['A · admin-energyshare — vérifier la correction',[
+['Connexion','Se connecter avec admin-energyshare. Ouvrir Mon profil.','Accueil de supervision, aucun foyer personnel requis, aucun message de divergence, aucun formulaire de relevé personnel.'],
+['Profil métier','Administration → Utilisateurs. Ouvrir Modifier sur Admin puis Fermer sans enregistrer.','ADMIN sans foyer, aucun champ pour le rattacher. Fida reste sur 1 et Chayma sur 2. Le foyer 3 existe toujours.'],
+['Liste globale','Ouvrir Réservations puis actualiser avec F5.','Toutes les réservations, sans Mes achats ni Mes ventes. Chaque fiche identifie vendeur, acheteur, quantité, montant, statut et références. Aucun bouton de paiement ou d’annulation.'],
+['Filtres','Essayer Toutes, En attente, Confirmées, Annulées et Expirées. Revenir à Toutes.','Chaque filtre isole son statut. Un filtre vide affiche un message clair. Avec la base de démonstration, retrouver la confirmation de 4 kWh et l’annulation de 2 kWh.'],
+['Recherche','Copier une référence, rechercher sa valeur, puis saisir xyz-introuvable et effacer.','Une seule fiche pour la référence complète, zéro pour la valeur inconnue, liste restaurée à la fin.'],
+['Suivi par foyer','Administration → Foyers → Suivi énergétique du foyer 1 puis du foyer 2. Consulter Bilans et Surplus.','Le numéro en haut change et les données suivent la sélection. Le 29/12/2026, si les données historiques sont présentes, 12 kWh pour le foyer 1 et 0 pour le 2.'],
+['Reçu historique','Transactions → transaction n° 1 → Historique puis Reçu si elle existe.','À payer → Payée → Terminée. 4 × 0,30 = 1,20 DT. Pas de seconde finalisation. Si la base est neuve, effectuer ce contrôle sur le nouvel échange en E.']
+]],
+['B · Fida — énergie et publication',[
+['Compte membre','Connexion fida → Mon foyer. Saisir /admin directement dans la barre d’adresse.','Foyer 1 actif à Tunis, partage autorisé. Aucun menu Administration. Accès refusé à /admin.'],
+['Déclaration','Suivi énergétique → Relevés → Ajouter un relevé. J, production 20, consommation 8. Enregistrer et recharger.','Une seule ligne pour J. Tableau de bord à 20, 8, 12 kWh si J est aujourd’hui.'],
+['Doublon','Ajouter un deuxième relevé aux mêmes valeurs pour J. Fermer le formulaire après le refus.','Refus visible. Le premier relevé reste inchangé.'],
+['Modification','Modifier uniquement le relevé créé pour J, production 21. Contrôler Surplus du J au J puis remettre la production à 20.','13 kWh puis 12 kWh. Aucune suppression du relevé proposée au membre.'],
+['Bilan','Bilans → Ajouter un bilan, du J au J, si le bilan n’existe pas encore. Comparer avec Surplus.','20 produits, 8 consommés, 12 de surplus déclaré.'],
+['Alerte','Alertes → Ajouter une alerte, type RECETTE, message Test J, gravité INFO, état UNREAD. La marquer comme lue.','La cloche augmente puis revient à sa valeur initiale. Le statut passe à READ.'],
+['Dépassement','Marché local → Offres → Créer une offre. Tunis, 13 kWh à 0,30 DT/kWh, J de 08 h à 23 h 50.','Refus pour surplus insuffisant. Aucune nouvelle offre.'],
+['Offre valide','Dans le même formulaire, remplacer 13 par 8 et enregistrer. Ouvrir Mes offres.','Offre active de 8 kWh. Fida peut la modifier mais ne peut pas se réserver sa propre offre.'],
+['Assistant','Assistant IA → Nouvelle discussion. Demander « Quelles sont les offres à Tunis ? » puis « Quel est mon surplus énergétique ? ». Actualiser et rouvrir la discussion.','Offre à 0,30 DT/kWh, surplus du jour 12 kWh et messages conservés.']
+]],['C · Chayma — réservation, matching et annulation',[
+['Séparation des comptes','Connexion chayma → Mon foyer, puis Assistant IA, Réservations et Marché local.','Foyer 2. Aucune conversation de Fida. Mes achats et Mes ventes uniquement. Repérer la nouvelle offre de 8 kWh.'],
+['Quantité excessive','Réserver 9 kWh sur cette offre de 8. Fermer après le refus.','Message de refus, aucune réservation créée.'],
+['Demande','Marché local → Mes demandes → Publier une demande. Tunis, 2 kWh, prix maximum 0,32, J de 10 h à 22 h.','Demande ouverte. Offres compatibles propose 2 kWh à 0,30 si cette offre est la meilleure. Vérifier le vendeur après réservation.'],
+['Réservation temporaire','Dans Offres compatibles choisir l’offre test si identifiable. Sinon passer par Offres et choisir précisément l’offre de Fida. Réserver 2 kWh.','En attente, 0,60 DT, expiration future. L’offre passe de 8 à 6 kWh.'],
+['Observation admin','Dans un autre profil de navigateur, admin → Réservations → En attente. Recharger.','Foyer 1 → foyer 2, 2 kWh à 0,30, total 0,60 DT. Noter la référence et vérifier que l’admin ne peut pas payer.'],
+['Annulation','Chayma → Mes achats → Annuler uniquement cette réservation de 2 kWh. Vérifier la demande puis annuler sa publication de test.','Réservation annulée. L’offre revient à 8 kWh. La demande liée est réouverte avant son annulation manuelle.']
+]],
+['D · Chayma — achat et paiement simulé',[
+['Réservation principale','Offres → offre de Fida → Réserver 4 kWh.','En attente, foyer vendeur 1, montant 1,20 DT. Le marché affiche 4 kWh restants.'],
+['Transaction','Réservations → Mes achats → Passer au paiement → Continuer une seule fois. Noter le numéro.','Nouvelle transaction foyer 1 vers 2, À payer, 4 kWh pour 1,20 DT.'],
+['Simulation','Transactions → Payer → WALLET → Simuler le paiement. Ne saisir aucune donnée bancaire réelle.','Payée. Pas de second bouton Payer. Historique avec création puis paiement. Chayma ne peut pas finaliser la vente.'],
+['Propagation','Revenir à Mes achats et recharger si nécessaire. Contrôler le marché et le RAG.','Réservation confirmée, 4 kWh disponibles sur cette offre. Le surplus déclaré de Fida reste un bilan de production.'],
+['Vente côté Fida','Avec fida, ouvrir Mes ventes, puis Transactions.','Vente de 4 kWh au foyer 2. La transaction est payée. Laisser la finalisation à l’administrateur pour la prochaine étape.']
+]],
+['E · Administrateur — rapprochement et clôture',[
+['Rapprochement','Réservations → Confirmées puis Annulées. Chercher la référence temporaire.','Une confirmation de 4 kWh et une annulation de 2 kWh pour ce passage. Les références distinguent les passages précédents.'],
+['Finalisation','Transactions → repérer le numéro noté en D, statut Payée → Finaliser → Confirmer.','Terminée. Aucune nouvelle action de paiement, annulation ou clôture.'],
+['Reçu','Recharger, ouvrir Historique et Reçu. Reporter les références dans la note.','Trois statuts successifs. Prix 0,30 DT/kWh, quantité 4, total 1,20 DT, WALLET, référence de paiement cohérente.'],
+['Lecture côté membres','Avec chaque membre, rouvrir la transaction et son reçu.','Fida et Chayma voient le même montant et le même reçu. Aucun historique d’un autre foyer sans rapport avec elles.']
+]],
+['F · Contrôles complémentaires et fin de session',[
+['Foyer temporaire','Admin → Administration → Foyers. Créer Recette + date, adresse Site test, Tunis, En attente, sans partage. Modifier le prix minimum de 0,20 à 0,25.','Après actualisation le prix est conservé. Noter le nouvel identifiant.'],
+['Installation solaire','Installations solaires → Ajouter, saisir le nouvel identifiant, 3 kW, 6 panneaux, onduleur Test. Enregistrer, modifier et décocher Active.','Installation associée uniquement au foyer de test, état Non après actualisation.'],
+['Nettoyage','Si tu souhaites enlever ces données temporaires, supprimer uniquement cette installation puis ce nouveau foyer.','Les foyers initiaux, les profils et les transactions demeurent intacts.'],
+['Expiration facultative','Pour tester aussi le délai, créer une réservation supplémentaire de 1 kWh sur le reliquat sans payer. Attendre l’heure indiquée puis recharger.','Expirée après traitement et quantité restituée. Ne pas valider ce test si le délai n’a pas été observé.'],
+['Mobile','Réduire à environ 390 px. Vérifier menu, filtres, fiche de réservation, reçu et fermeture des fenêtres.','Texte lisible, boutons accessibles, aucune coupure horizontale.'],
+['Déconnexion','Fermer les sessions depuis Déconnexion. Visiter /admin puis /reservations et recharger.','Accès admin refusé, mode aperçu identifié, aucune donnée privée affichée.']
+]]]
+const key='energyshare.recette.v1', rows=[], $=id=>document.getElementById(id)
+let previous={}
+try {previous=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{}
+function update(){
+ const values=rows.map(r=>r.state.value)
+ $('bar').max=rows.length
+ $('bar').value=values.filter(v=>v==='ok').length
+ $('count').textContent=$('bar').value+' / '+rows.length+' validés · '+values.filter(v=>v==='ko').length+' échecs · '+values.filter(v=>v==='blocked').length+' bloqués'
+ const result={}
+ for(const r of rows){r.card.dataset.state=r.state.value;result[r.id]=[r.state.value,r.note.value]}
+ try{localStorage.setItem(key,JSON.stringify(result))}catch{$('storage').textContent='Stockage indisponible. Exporte le bilan en CSV.'}
+}
+for(const [group,cases] of plan){
+ const h=document.createElement('h2');h.id=group[0];h.textContent=group;h.style.scrollMarginTop='110px';document.querySelector('main').append(h)
+ const a=document.createElement('a');a.href='#'+h.id;a.textContent=h.id;a.title=group;$('links').append(a)
+ cases.forEach(([title,action,expected],i)=>{
+  const id=h.id+(i+1),card=document.createElement('article')
+  card.innerHTML='<div><b>'+id+' · '+title+'</b><select aria-label="État '+id+'"><option value="">À tester</option><option value="ok">Validé</option><option value="ko">Échec</option><option value="blocked">Bloqué</option></select></div><p>'+action+'</p><strong>Attendu</strong> '+expected+'<textarea rows="1" aria-label="Note '+id+'" placeholder="Résultat observé, référence ou anomalie…"></textarea>'
+  const state=card.querySelector('select'),note=card.querySelector('textarea')
+  state.value=previous[id]?.[0]||'';note.value=previous[id]?.[1]||''
+  rows.push({card,state,note,id,title,action,expected})
+  document.querySelector('main').append(card)
+  card.addEventListener('input',update)
+ })
+}
+$('clear').onclick=()=>{if(confirm('Effacer uniquement les résultats de cette fiche ?')){for(const r of rows){r.state.value='';r.note.value=''}update()}}
+$('export').onclick=()=>{
+ const data=[['Test','Titre','Action','Attendu','État','Notes'],...rows.map(r=>[r.id,r.title,r.action,r.expected,r.state.selectedOptions[0].text,r.note.value])]
+ const csv=data.map(row=>row.map(v=>'"'+(/^[\s]*[=+@-]/.test(v)?"'":"")+v.replaceAll('"','""')+'"').join(';')).join('\r\n')
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));a.download='Recette-EnergyShare.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+update()
+</script></html>

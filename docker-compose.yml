@@ -1,6 +1,19 @@
 
 services:
 
+  frontend:
+    profiles: ["frontend"]
+    build:
+      context: ./Frontend/energyshare-react
+      args: &frontend_settings
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8090}
+        VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://localhost:8180}
+        VITE_KEYCLOAK_REALM: ${VITE_KEYCLOAK_REALM:-energyshare}
+        VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-energyshare-frontend}
+    environment: *frontend_settings
+    ports:
+      - "127.0.0.1:5173:80"
+
   # Keycloak - local development
   keycloak-postgres:
     image: postgres:17
@@ -57,7 +70,7 @@ services:
     container_name: eureka-server
 
     ports:
-      - "8761:8761"
+      - "127.0.0.1:8761:8761"
 
     environment:
       SPRING_APPLICATION_NAME: eureka-server
@@ -84,6 +97,7 @@ services:
 
     environment:
       SPRING_APPLICATION_NAME: api-gateway
+      FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-http://localhost:5173}"
       SERVER_PORT: "8090"
 
       # Marketplace
@@ -91,6 +105,7 @@ services:
       MONITORING_URI: "lb://energy-monitoring-service"
 
       # Keycloak
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: "${VITE_KEYCLOAK_URL:-http://localhost:8180}/realms/energyshare"
       KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
 
       # Eureka
@@ -117,7 +132,7 @@ services:
     environment:
       POSTGRES_DB: household_db
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: "${HOUSEHOLD_DB_PASSWORD:-postgres}"
+      POSTGRES_PASSWORD: "${HOUSEHOLD_DB_PASSWORD:?HOUSEHOLD_DB_PASSWORD is required}"
     volumes:
       - household-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -135,9 +150,10 @@ services:
     environment:
       DB_URL: "jdbc:postgresql://household-postgres:5432/household_db"
       DB_USERNAME: postgres
-      DB_PASSWORD: "${HOUSEHOLD_DB_PASSWORD:-postgres}"
+      DB_PASSWORD: "${HOUSEHOLD_DB_PASSWORD:?HOUSEHOLD_DB_PASSWORD is required}"
       EUREKA_SERVER_URL: "http://eureka-server:8761/eureka/"
       EUREKA_INSTANCE_HOSTNAME: user-household-service
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: "${VITE_KEYCLOAK_URL:-http://localhost:8180}/realms/energyshare"
       KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
     depends_on:
       household-postgres:
@@ -149,8 +165,65 @@ services:
     restart: unless-stopped
 
   # ==========================================
-  # ENERGY MARKETPLACE SERVICE
+  # TRANSACTION AND RABBITMQ
   # ==========================================
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: energyshare
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    hostname: rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+    restart: unless-stopped
+
+  transaction-postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: transaction_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${TRANSACTION_DB_PASSWORD:?TRANSACTION_DB_PASSWORD is required}"
+    volumes:
+      - transaction-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "transaction_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  transaction-service:
+    build: ./Backend/microservices/energy-transaction-service
+    ports:
+      - "127.0.0.1:8084:8084"
+    environment:
+      DB_URL: "jdbc:postgresql://transaction-postgres:5432/transaction_db"
+      DB_USER: postgres
+      DB_PASSWORD: "${TRANSACTION_DB_PASSWORD:?TRANSACTION_DB_PASSWORD is required}"
+      MARKETPLACE_URL: "http://energy-marketplace-service:8083/api"
+      EUREKA_SERVER_URL: "http://eureka-server:8761/eureka/"
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: "${VITE_KEYCLOAK_URL:-http://localhost:8180}/realms/energyshare"
+      KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: energyshare
+      RABBITMQ_PASSWORD: "${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}"
+    depends_on:
+      transaction-postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Marketplace
   energy-marketplace-service:
     build:
       context: ./Backend/microservices/energy-marketplace-service
@@ -159,11 +232,16 @@ services:
     container_name: energy-marketplace-service
 
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
 
     environment:
       SPRING_APPLICATION_NAME: energy-marketplace-service
       SERVER_PORT: "8083"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: energyshare
+      RABBITMQ_PASSWORD: "${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}"
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: "${VITE_KEYCLOAK_URL:-http://localhost:8180}/realms/energyshare"
+      KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
       # Only the Monitoring Feign client sends this service credential.
       SPRING_APPLICATION_JSON: >-
         {"spring.cloud.openfeign.client.config.energy-monitoring-service.defaultRequestHeaders.X-Monitoring-Key":["${MONITORING_SERVICE_KEY:?MONITORING_SERVICE_KEY is required}"]}
@@ -181,7 +259,12 @@ services:
       EUREKA_INSTANCE_HOSTNAME: energy-marketplace-service
 
     depends_on:
-      - eureka-server
+      eureka-server:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
 
     restart: unless-stopped
 
@@ -231,6 +314,7 @@ services:
     environment:
       SPRING_APPLICATION_NAME: energy-monitoring-service
       SERVER_PORT: "8082"
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: "${VITE_KEYCLOAK_URL:-http://localhost:8180}/realms/energyshare"
       KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
       MONITORING_SERVICE_KEY: "${MONITORING_SERVICE_KEY:?MONITORING_SERVICE_KEY is required}"
 
@@ -308,7 +392,8 @@ services:
       FLASK_DEBUG: "false"
       SECRET_KEY: "${RAG_SECRET_KEY:?RAG_SECRET_KEY is required}"
 
-      KEYCLOAK_ISSUER: "http://localhost:8180/realms/energyshare"
+      FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-http://localhost:5173}"
+      KEYCLOAK_ISSUER: "${VITE_KEYCLOAK_URL:-http://localhost:8180}/realms/energyshare"
       KEYCLOAK_AUDIENCE: energyshare-api
       KEYCLOAK_JWK_SET_URI: "http://keycloak:8080/realms/energyshare/protocol/openid-connect/certs"
       MARKETPLACE_BASE_URL: "http://energy-marketplace-service:8083"
@@ -360,6 +445,8 @@ services:
 # PERSISTENT VOLUMES
 # ==========================================
 volumes:
+  transaction-postgres-data:
+  rabbitmq-data:
   keycloak-postgres-data:
   household-postgres-data:
   monitoring-postgres-data:

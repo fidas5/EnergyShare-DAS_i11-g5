@@ -1,6 +1,7 @@
 package com.energyshare.household_service.service;
 
 import com.energyshare.household_service.entity.User;
+import com.energyshare.household_service.entity.UserRole;
 import com.energyshare.household_service.exception.ResourceNotFoundException;
 import com.energyshare.household_service.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -59,6 +60,12 @@ public class UserService {
 
     public User update(Long id, User in) {
         User e = findById(id);
+        if ((e.getRole() == UserRole.ADMIN) != (in.getRole() == UserRole.ADMIN)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin access is managed by Keycloak");
+        }
+        if (e.getRole() == UserRole.ADMIN && in.getHouseholdId() != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An administrator cannot belong to a household");
+        }
         if (in.getHouseholdId() != null) {
             householdService.findById(in.getHouseholdId());
         }

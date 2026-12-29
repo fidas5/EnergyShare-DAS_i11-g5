@@ -28,6 +28,7 @@ class TransactionStatusTest {
         Transaction tx = Transaction.create(
                 "1",
                 "keycloak-user-10",
+                "keycloak-user-20",
                 100L,
                 200L,
                 new BigDecimal("10"),
